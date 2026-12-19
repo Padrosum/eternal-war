@@ -278,8 +278,17 @@ pub fn camera_control(
     screen: Res<Screen>,
     mut rig: ResMut<CamRig>,
     mut cam: Query<&mut Transform, With<MainCamera>>,
+    rec: Option<Res<crate::rec::Rec>>,
 ) {
     let dt = time.delta_secs();
+    // fragman kaydı: betikli kamera yolu
+    if let Some((target, yaw, dist, pitch)) = rec.as_ref().and_then(|r| r.camera(time.elapsed_secs()))
+        && let Ok(mut t) = cam.single_mut()
+    {
+        let back = Quat::from_rotation_y(yaw) * Vec3::new(0.0, pitch.sin(), pitch.cos());
+        *t = Transform::from_translation(target + back * dist).looking_at(target, Vec3::Y);
+        return;
+    }
     if *screen != Screen::Battle {
         rig.yaw += dt * 0.06;
     } else {

@@ -6,6 +6,12 @@ d6 zar havuzu. Görüntü [Infernal Till](https://github.com/Padrosum/infernal-t
 PS2 hattı ve şeytanlarıyla; melekler, karolar ve zarlar aynı Blender araçlarıyla
 başsız üretilir.
 
+[![Fragmanı izle](docs/trailer.jpg)](docs/trailer.mp4)
+
+**[▶ Fragmanı izle](docs/trailer.mp4)** (48 sn, İngilizce anlatım). Lore sahneleri
+Blender'da oyunun kendi modelleriyle, savaş çekimleri oyunun `EW_REC` kayıt
+modundan, anlatıcı yerel Kokoro-82M; yeniden üretmek için [trailer/README.md](trailer/README.md).
+
 ![Savaş](docs/savas.png)
 
 ## Oynanış
