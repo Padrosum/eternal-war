@@ -1,5 +1,5 @@
 """Arayüz için ham çekimler (şeffaf zemin): renders/ui/<ad>.png.
-Infernal Till'in `blender/ui.py`'sinden: 14 birliğin kafa portresi.
+Infernal Till'in `blender/ui.py`'sinden: 21 birliğin kafa portresi.
 PS2 dither'ı ve demir çerçeve `tools/ui.py` ile, çıktı assets/ui/.
 """
 
@@ -77,7 +77,9 @@ def shoot(name, objs, size=160, tilt=12.0, margin=1.3, warm=1.0):
 
 
 UNITS = ["angel_guard", "angel_archer", "seraph", "michael", "gabriel", "raphael", "azrael",
-         "azazel", "semyaza", "red_demon", "imp", "hooded", "eye_beast", "lucifer"]
+         "azazel", "semyaza", "red_demon", "imp", "hooded", "eye_beast", "lucifer",
+         "mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan"]
+LORDS = ("mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan")
 
 
 def head_of(objs):
@@ -96,12 +98,14 @@ def main():
         heads = head_of(objs)
         bpy.context.view_layer.update()
         lo, hi = bbox(heads)
-        angel = k not in ("red_demon", "imp", "hooded", "eye_beast", "lucifer")
-        pad = (hi.z - lo.z) * (0.12 if angel else 0.3)
+        angel = k not in ("red_demon", "imp", "hooded", "eye_beast", "lucifer") + LORDS
+        lord = k in LORDS
+        pad = (hi.z - lo.z) * (0.12 if angel else 0.22 if lord else 0.3)
         bpy.ops.mesh.primitive_cube_add(size=0.001, location=((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z - pad))
         marker = bpy.context.active_object
         marker.hide_render = True
-        shoot(f"portrait_{k}", heads + [marker], size=256, tilt=4.0, margin=1.0 if angel else 1.15, warm=0.55 if angel else 1.2)
+        shoot(f"portrait_{k}", heads + [marker], size=256, tilt=4.0, margin=1.0 if angel else 1.05 if lord else 1.15,
+              warm=0.55 if angel else 0.9 if lord else 1.2)
 
 
 if __name__ == "__main__":

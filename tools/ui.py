@@ -158,7 +158,8 @@ def keycap(size=24):
 
 
 HEAVEN = ["angel_guard", "angel_archer", "seraph", "michael", "gabriel", "raphael", "azrael", "azazel", "semyaza"]
-REBEL = ["red_demon", "imp", "hooded", "eye_beast", "lucifer"]
+REBEL = ["red_demon", "imp", "hooded", "eye_beast", "lucifer",
+         "mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan"]
 
 
 def main():

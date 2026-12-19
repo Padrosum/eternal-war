@@ -25,6 +25,25 @@ başsız üretilir.
 - **Zafer:** karşı orduyu yok et, komutanı düşür (kapatılabilir) ya da mecliste
   isyan olarak tahtı üç tur tut. 20 tur dolunca meydanda güçlü olan kazanır.
 
+## Cehennem efendileri
+
+İsyan'ın yanında her savaşa iki efendi katılır (tek savaşta menüdeki
+**Efendiler** satırından seçilir; seferde bölgenin efendisi ve komşu bir İsyan
+bölgesinden gelen ikincisi):
+
+| Efendi | Günah | Yetenek |
+| --- | --- | --- |
+| Satan | ayartma | Tur başında 2 karo içindeki şüpheli meleklere +1 şüphe |
+| Mammon | açgözlülük | Öldürdüğü birlikten +2 can |
+| Belphegor | tembellik | Bitişik düşmanlara −1 hareket |
+| Baal | kurban | Bitişikte dostu düşünce +2 can |
+| Beelzebub | oburluk, veba | Tur başında bitişik düşmanlara 1 yara (öldürmez) |
+| Asmodeus | öfke | Canı yarıya inince +2 saldırı zarı |
+| Astaroth | bilgi | Hedefi 1 eksik savunma zarı atar |
+
+Menüdeki **Yeni Yaratılış** ekranında Karakterler sekmesi her karakterin
+geçmişini ve oyundaki yerini, Çağlar sekmesi Yeni Yaratılış metnini gösterir.
+
 ## Birinci Çağ seferi
 
 Menüde **SEFERE BAŞLA**: her seferde göklerin haritası baştan üretilir (8–10
@@ -78,7 +97,7 @@ cargo test --release denge -- --ignored --nocapture   # cephe denge tablosu
 
 Ortam değişkenleri: `EW_MUTE=1` sessiz, `EW_SHOT=dosya.png` kendi kendine oynar ve
 çekim alır (`EW_SHOT_TIME`, `EW_SHOT_SCREEN=menu`, `EW_FRONT=0..3`, `EW_SEED`),
-`EW_TRACE=1` yapay zekâ eylemlerini yazar. Çekim için `EW_SHOT_SCREEN=sefer EW_SHOT_FRONTS=2` (yapay zekâyla oynanmış sefer), `EW_SHOT_MOON=1` (Kızıl Ay), `EW_SHOT_CARD=1` (birlik fişi).
+`EW_TRACE=1` yapay zekâ eylemlerini yazar. Çekim için `EW_SHOT_SCREEN=sefer EW_SHOT_FRONTS=2` (yapay zekâyla oynanmış sefer), `EW_SHOT_MOON=1` (Kızıl Ay), `EW_SHOT_CARD=1` (birlik fişi), `EW_SHOT_SCREEN=kitap EW_SHOT_LORE=baal` ya da `cag:2` (lore ekranı).
 
 ## Destek
 

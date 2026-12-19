@@ -13,7 +13,9 @@ mod dice;
 #[allow(clippy::approx_constant)]
 mod dice_faces;
 mod hud;
+mod kitap;
 mod lang;
+mod lore;
 mod menu;
 mod fx;
 mod harita;
@@ -134,6 +136,8 @@ pub enum Screen {
     Battle,
     /// Sefer haritası: cepheler, sonuçlar, taşınanlar, son.
     Campaign,
+    /// Yeni Yaratılış: karakterler ve çağlar.
+    Lore,
 }
 
 /// Ekranın ortasında kısa süre görünen büyük duyuru (tur başı, Kızıl Ay, ihanet).
@@ -192,6 +196,7 @@ fn main() {
     let screen = match (shot_mode, shot_screen.as_deref()) {
         (true, Some("menu")) | (false, _) => Screen::Menu,
         (true, Some("sefer")) => Screen::Campaign,
+        (true, Some("kitap")) => Screen::Lore,
         _ => Screen::Battle,
     };
     let mut game = Game::new(setup, if shot_mode { Mode::Watch } else { Mode::Play(Side::Heaven) });
@@ -232,7 +237,7 @@ fn main() {
         .init_resource::<board::CamRig>()
         .init_resource::<board::Weather>()
         .init_resource::<fx::FxQueue>()
-        .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sefer::setup, fx::setup, sound::setup).chain())
+        .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sefer::setup, kitap::setup, fx::setup, sound::setup).chain())
         .add_systems(
             Update,
             (
@@ -241,6 +246,7 @@ fn main() {
                     board::camera_control,
                     board::pick,
                     menu::input.run_if(in_menu),
+                    kitap::input,
                     sefer::input.run_if(in_campaign),
                     board::input.run_if(in_battle),
                     board::ai_drive.run_if(in_battle),
@@ -262,6 +268,7 @@ fn main() {
                     hud::labels,
                     menu::show,
                     sefer::show,
+                    kitap::show,
                     fx::spawn,
                     fx::particles,
                     fx::blood_rain,

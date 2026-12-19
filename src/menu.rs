@@ -16,7 +16,38 @@ use crate::{Banner, Game, Mode, Screen};
 
 const MODES: [Mode; 4] = [Mode::Play(Side::Heaven), Mode::Play(Side::Rebel), Mode::HotSeat, Mode::Watch];
 const SIZES: [ArmySize; 3] = [ArmySize::Small, ArmySize::Medium, ArmySize::Large];
-const ROWS: usize = 11;
+const ROWS: usize = 13;
+/// Ayar satırları 0..SETTINGS; sonra eylemler.
+const SETTINGS: usize = 7;
+const ROW_BATTLE: usize = 7;
+const ROW_CAMPAIGN: usize = 8;
+const ROW_CONTINUE: usize = 9;
+const ROW_LORE: usize = 10;
+const ROW_DONATE: usize = 11;
+
+/// Tek savaşın efendi seçenekleri: 0 rastgele (tohumdan), sonra bütün ikililer.
+fn lord_choices() -> Vec<u8> {
+    let mut v = vec![0u8];
+    for a in 0..7 {
+        for b in a + 1..7 {
+            v.push((1 << a) | (1 << b));
+        }
+    }
+    v
+}
+
+fn lords_name(mask: u8) -> String {
+    if mask == 0 {
+        return "rastgele".into();
+    }
+    crate::sim::units::Kind::LORDS
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| mask & (1 << i) != 0)
+        .map(|(_, k)| lang::kind(*k))
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
 /// Geliştiriciye destek: menüde "Bir kahve ısmarla" satırı ve B tuşu açar.
 pub const DONATE_URL: &str = "https://buymeacoffee.com/padrosum";
 
@@ -29,7 +60,7 @@ pub struct MenuState {
 
 impl MenuState {
     pub fn new(setup: Setup) -> Self {
-        MenuState { setup, mode: 0, cursor: 6 }
+        MenuState { setup, mode: 0, cursor: ROW_BATTLE }
     }
 }
 
@@ -73,12 +104,14 @@ fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
         2 => format!("Ordu‹ {} ›", size_name(s.size)),
         3 => format!("Kızıl Ay‹ {} ›", onoff(s.blood_moon)),
         4 => format!("Komutan kuralı‹ {} ›  düşerse yenilgi", onoff(s.leader_rule)),
-        5 => format!("Tohum‹ {} ›  R: rastgele", s.seed),
-        6 => "TEK SAVAŞ".into(),
-        7 => "SEFERE BAŞLA‹her seferde yeni bir gök haritası".into(),
-        8 if crate::store::exists() => "Kaldığın yerden sürdür".into(),
-        8 => return None,
-        9 => "Bir kahve ısmarla‹buymeacoffee.com/padrosum".into(),
+        5 => format!("Efendiler‹ {} ›", lords_name(s.lords)),
+        6 => format!("Tohum‹ {} ›  R: rastgele", s.seed),
+        7 => "TEK SAVAŞ".into(),
+        8 => "SEFERE BAŞLA‹her seferde yeni bir gök haritası".into(),
+        9 if crate::store::exists() => "Kaldığın yerden sürdür".into(),
+        9 => return None,
+        10 => "Yeni Yaratılış‹karakterler ve çağlar".into(),
+        11 => "Bir kahve ısmarla‹buymeacoffee.com/padrosum".into(),
         _ => "Çık".into(),
     })
 }
@@ -114,11 +147,11 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                     Node { margin: UiRect::bottom(Val::Px(22.0)), ..default() },
                 ));
                 for i in 0..ROWS {
-                    let big = i == 6 || i == 7;
+                    let big = i == ROW_BATTLE || i == ROW_CAMPAIGN;
                     p.spawn((
                         Node {
                             padding: UiRect::axes(Val::Px(12.0), Val::Px(if big { 10.0 } else { 5.0 })),
-                            margin: UiRect::top(Val::Px(if i == 6 { 14.0 } else { 0.0 })),
+                            margin: UiRect::top(Val::Px(if i == ROW_BATTLE { 14.0 } else { 0.0 })),
                             border: UiRect::left(Val::Px(3.0)),
                             ..default()
                         },
@@ -132,16 +165,16 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                             Text::new(""),
                             font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }),
                             TextColor(BONE),
-                            Node { min_width: if i < 6 { Val::Px(150.0) } else { Val::Auto }, ..default() },
+                            Node { min_width: if i < SETTINGS { Val::Px(150.0) } else { Val::Auto }, ..default() },
                             TextLayout { linebreak: LineBreak::NoWrap, ..default() },
                             MenuKey,
                         ));
                         r.spawn((
                             Text::new(""),
-                            font(if i >= 7 { &f.regular } else { &f.bold }, if i >= 7 { 15.0 } else { 18.0 }),
+                            font(if i >= ROW_CAMPAIGN { &f.regular } else { &f.bold }, if i >= ROW_CAMPAIGN { 15.0 } else { 18.0 }),
                             TextColor(BONE),
                             TextLayout { linebreak: LineBreak::NoWrap, ..default() },
-                            Node { margin: UiRect::left(Val::Px(if i >= 7 { 14.0 } else { 0.0 })), ..default() },
+                            Node { margin: UiRect::left(Val::Px(if i >= ROW_CAMPAIGN { 14.0 } else { 0.0 })), ..default() },
                             MenuValue,
                         ));
                     });
@@ -189,7 +222,7 @@ pub fn input(
     rows: Query<(&MenuRow, &RelativeCursorPosition)>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let visible = |i: usize, _g: &Game| i != 8 || crate::store::exists();
+    let visible = |i: usize, _g: &Game| i != ROW_CONTINUE || crate::store::exists();
     let mut d = 0;
     let mut activate = false;
     if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
@@ -236,13 +269,13 @@ pub fn input(
         if cursor.cursor_over() && visible(row.0, &game) {
             m.cursor = row.0;
             if mouse.just_pressed(MouseButton::Left) {
-                if row.0 <= 5 {
+                if row.0 < SETTINGS {
                     d = 1;
                 } else {
                     activate = true;
                 }
             }
-            if mouse.just_pressed(MouseButton::Right) && row.0 <= 5 {
+            if mouse.just_pressed(MouseButton::Right) && row.0 < SETTINGS {
                 d = -1;
             }
         }
@@ -280,6 +313,10 @@ pub fn input(
                 changed = true;
             }
             5 => {
+                s.lords = cycle(&lord_choices(), s.lords, d);
+                changed = true;
+            }
+            6 => {
                 s.seed = (s.seed as i64 + d as i64).rem_euclid(100_000) as u64;
                 changed = true;
             }
@@ -293,7 +330,7 @@ pub fn input(
     }
     if activate {
         match m.cursor {
-            6 => {
+            ROW_BATTLE => {
                 let mode = MODES[m.mode];
                 game.reset(m.setup, mode);
                 game.started = true;
@@ -301,9 +338,9 @@ pub fn input(
                 banner.show(lang::front(m.setup.front).to_uppercase(), lang::front_lore(m.setup.front), HEAVEN_GOLD, 4.0);
                 sfx.play(Cue::Turn, 0.7, 1.0);
             }
-            7 => {
+            ROW_CAMPAIGN => {
                 let mode = MODES[m.mode];
-                let base = m.setup;
+                let base = Setup { lords: 0, ..m.setup };
                 game.reset(base, mode);
                 game.base = base;
                 // her sefer yeni bir harita: tohum saatten (çekimde menünün tohumu)
@@ -318,7 +355,7 @@ pub fn input(
                 *screen = Screen::Campaign;
                 sfx.play(Cue::Turn, 0.7, 1.0);
             }
-            8 => match crate::store::load(&mut game) {
+            ROW_CONTINUE => match crate::store::load(&mut game) {
                 Some(true) => {
                     *screen = Screen::Battle;
                     banner.show("KALDIĞIN YERDEN", lang::front(game.battle.setup.front), HEAVEN_GOLD, 2.5);
@@ -329,11 +366,15 @@ pub fn input(
                     crate::store::clear();
                 }
             },
-            9 => {
+            ROW_LORE => {
+                *screen = Screen::Lore;
+                sfx.play(Cue::Select, 0.5, 1.0);
+            }
+            ROW_DONATE => {
                 open_url(DONATE_URL);
                 sfx.play(Cue::Select, 0.5, 1.0);
             }
-            10 => {
+            12 => {
                 exit.write(AppExit::Success);
             }
             _ => {}
@@ -373,7 +414,7 @@ pub fn show(
             if let Ok((mut t, mut col, is_value)) = texts.get_mut(c) {
                 let full = text.clone().unwrap_or_default();
                 let (k, v) = match full.find('‹') {
-                    Some(i) => (full[..i].to_string(), full[i..].trim_start_matches(|c| c == '‹' && row.0 >= 7).to_string()),
+                    Some(i) => (full[..i].to_string(), full[i..].trim_start_matches(|c| c == '‹' && row.0 >= ROW_CAMPAIGN).to_string()),
                     None => (full.clone(), String::new()),
                 };
                 let s = if is_value { v } else { k };
@@ -381,11 +422,12 @@ pub fn show(
                     t.0 = s;
                 }
                 col.0 = match row.0 {
-                    0..6 if !is_value => DIM,
-                    6 | 7 if !is_value => HEAVEN_GOLD,
-                    7 | 9 if is_value => DIM,
-                    9 => HEAVEN_GOLD,
-                    10 => DIM,
+                    0..SETTINGS if !is_value => DIM,
+                    ROW_BATTLE | ROW_CAMPAIGN if !is_value => HEAVEN_GOLD,
+                    ROW_CAMPAIGN | ROW_LORE | ROW_DONATE if is_value => DIM,
+                    5 if is_value => crate::board::side_text(crate::sim::units::Side::Rebel),
+                    ROW_DONATE => HEAVEN_GOLD,
+                    12 => DIM,
                     0 if m.mode == 1 => crate::board::side_text(crate::sim::units::Side::Rebel),
                     _ => BONE,
                 };

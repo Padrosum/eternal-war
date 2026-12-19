@@ -6,10 +6,10 @@ use super::ai::Action;
 use super::battle::{ArmySize, Battle, Carry, Front, Setup, WinReason};
 use super::campaign::{Campaign, Clash};
 use super::hex::Hex;
-use super::units::Side;
+use super::units::{Kind, Side};
 
-/// Sürüm 2: haritalı sefer (sürüm 1 kayıtları okunmaz, yok sayılır).
-pub const MAGIC: &str = "eternal-war-kayit 2";
+/// Sürüm 3: cehennem efendileri (eski sürümlerin kayıtları okunmaz, yok sayılır).
+pub const MAGIC: &str = "eternal-war-kayit 3";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveData {
@@ -29,7 +29,7 @@ fn side(i: usize) -> Side {
 fn setup_text(s: &Setup) -> String {
     let c = &s.carry;
     let mut out = format!(
-        "{} {} {} {} {} {} {} {} {} {}",
+        "{} {} {} {} {} {} {} {} {} {} {}",
         s.front.index(),
         s.size.index(),
         s.seed,
@@ -39,7 +39,8 @@ fn setup_text(s: &Setup) -> String {
         c.extra[0],
         c.extra[1],
         c.fallen,
-        c.absent
+        c.absent,
+        s.lords
     );
     for w in c.wounds {
         out.push_str(&format!(" {w}"));
@@ -49,12 +50,12 @@ fn setup_text(s: &Setup) -> String {
 
 fn parse_setup(t: &str) -> Option<Setup> {
     let v: Vec<u64> = t.split_whitespace().map(|x| x.parse().ok()).collect::<Option<_>>()?;
-    if v.len() != 24 {
+    if v.len() != 11 + Kind::COUNT {
         return None;
     }
-    let mut wounds = [0u8; 14];
+    let mut wounds = [0u8; Kind::COUNT];
     for (i, w) in wounds.iter_mut().enumerate() {
-        *w = v[10 + i] as u8;
+        *w = v[11 + i] as u8;
     }
     Some(Setup {
         front: *Front::ALL.get(v[0] as usize)?,
@@ -63,7 +64,8 @@ fn parse_setup(t: &str) -> Option<Setup> {
         blood_moon: v[3] != 0,
         leader_rule: v[4] != 0,
         max_rounds: v[5] as u32,
-        carry: Carry { extra: [v[6] as u8, v[7] as u8], fallen: v[8] as u16, absent: v[9] as u16, wounds },
+        carry: Carry { extra: [v[6] as u8, v[7] as u8], fallen: v[8] as u32, absent: v[9] as u32, wounds },
+        lords: v[10] as u8,
     })
 }
 

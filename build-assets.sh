@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 blender -b --python-exit-code 1 -P blender/angels.py
 blender -b --python-exit-code 1 -P blender/demons.py
+blender -b --python-exit-code 1 -P blender/lords.py   # cehennem efendileri
 blender -b --python-exit-code 1 -P blender/tiles.py
 blender -b --python-exit-code 1 -P blender/dice.py
 blender -b --python-exit-code 1 -P blender/ui.py   # portreler (modellerden sonra)

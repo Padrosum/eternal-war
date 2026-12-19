@@ -30,6 +30,13 @@ pub fn kind(k: Kind) -> &'static str {
         Kind::Hooded => "Gölge Büyücüsü",
         Kind::EyeBeast => "Çok Gözlü",
         Kind::Lucifer => "Lucifer",
+        Kind::Mammon => "Mammon",
+        Kind::Belphegor => "Belphegor",
+        Kind::Baal => "Baal",
+        Kind::Beelzebub => "Beelzebub",
+        Kind::Asmodeus => "Asmodeus",
+        Kind::Astaroth => "Astaroth",
+        Kind::Satan => "Satan",
     }
 }
 
@@ -50,6 +57,13 @@ pub fn epithet(k: Kind) -> &'static str {
         Kind::Hooded => "İki karo öteye gölge büyüsü atar.",
         Kind::EyeBeast => "Ağır ve yavaş; saldırıyı göğüsler.",
         Kind::Lucifer => "Işık Taşıyıcı. Düşerse isyan söner.",
+        Kind::Mammon => "Açgözlülük efendisi. Öldürdükçe semirir.",
+        Kind::Belphegor => "Tembellik efendisi. Yanındakini ağırlaştırır.",
+        Kind::Baal => "Kurban efendisi. Düşen dostundan güç alır.",
+        Kind::Beelzebub => "Sineklerin efendisi. Çürüme yayar.",
+        Kind::Asmodeus => "Öfke efendisi. Yaralandıkça azgınlaşır.",
+        Kind::Astaroth => "Bilgi efendisi. Düşmanın zaafını önceden görür.",
+        Kind::Satan => "Ayartıcı, hasım. Şüpheye fısıldar.",
     }
 }
 
@@ -61,6 +75,13 @@ pub fn ability(a: Ability) -> Option<&'static str> {
         Ability::Heal => Some("Şifa: tur başında bitişiklere +1 can"),
         Ability::Reaper => Some("Biçici: 3+ isabet"),
         Ability::Doubt => Some("Şüphe: 4'e ulaşırsa isyana geçer"),
+        Ability::Greed => Some("Açgözlülük: öldürdüğü birlikten +2 can"),
+        Ability::Sloth => Some("Uyuşukluk: bitişik düşmanlara −1 hareket"),
+        Ability::Sacrifice => Some("Kurban: bitişikte dostu düşünce +2 can"),
+        Ability::Plague => Some("Veba: tur başında bitişik düşmanlara 1 yara"),
+        Ability::Wrath => Some("Öfke: canı yarıya inince +2 saldırı zarı"),
+        Ability::Prophecy => Some("Kehanet: hedefi 1 eksik savunma zarı atar"),
+        Ability::Temptation => Some("Ayartma: tur başında 2 karo içindeki şüphelilere +1 şüphe"),
     }
 }
 
@@ -114,6 +135,8 @@ pub fn modifier(m: Mod) -> String {
         Mod::Terrain(t, k) => format!("{} {k}", terrain(t)).replace('-', "−"),
         Mod::BloodMoon => "Kızıl Ay +1".into(),
         Mod::Adjacent => "yakından atış −1".into(),
+        Mod::Wrath => "Asmodeus'un öfkesi +2".into(),
+        Mod::Prophecy => "Astaroth'un kehaneti −1".into(),
     }
 }
 
@@ -131,7 +154,9 @@ pub fn event(e: &Event, name: impl Fn(u32) -> String) -> Option<String> {
     Some(match e {
         Event::TurnStart { side: s, round } => format!("Tur {round}: {}", side(*s)),
         Event::BloodMoon => "KIZIL AY doğdu: isyan +1 saldırı zarı, şüphe kabarır.".into(),
-        Event::Healed { unit, .. } => format!("{} iyileşti (+1).", name(*unit)),
+        Event::Healed { unit, amount } => format!("{} iyileşti (+{amount}).", name(*unit)),
+        Event::Plague { unit, amount } => format!("Sinek bulutu: {} −{amount} can.", name(*unit)),
+        Event::Tempted { unit } => format!("Satan {} kulağına fısıldıyor.", name(*unit)),
         Event::Doubt { unit, level } => format!("{} şüpheye düştü ({level}/4).", name(*unit)),
         Event::Calmed { unit, level } => format!("Michael: \"Korkma!\" {} yatıştı ({level}/4).", name(*unit)),
         Event::Defected { unit } => format!("{} saf değiştirdi! Artık isyanla.", name(*unit)),

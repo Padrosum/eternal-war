@@ -141,6 +141,22 @@ pub fn rebel_extra(front: Front) -> usize {
     }
 }
 
+/// Savaştaki efendiler: kurulumdaki maske, boşsa tohumdan iki efendi.
+pub fn lords(setup: &super::battle::Setup) -> Vec<Kind> {
+    if setup.lords != 0 {
+        return Kind::LORDS.iter().enumerate().filter(|(i, _)| setup.lords & (1 << i) != 0).map(|(_, k)| *k).collect();
+    }
+    let mut rng = Pcg32::new(setup.seed ^ 0x10_4d5);
+    let a = rng.below(7) as usize;
+    let b = (a + 1 + rng.below(6) as usize) % 7;
+    vec![Kind::LORDS[a], Kind::LORDS[b]]
+}
+
+/// Bir efendinin maskedeki biti.
+pub fn lord_bit(k: Kind) -> u8 {
+    Kind::LORDS.iter().position(|l| *l == k).map(|i| 1u8 << i).unwrap_or(0)
+}
+
 pub fn regulars(size: ArmySize) -> usize {
     match size {
         ArmySize::Small => 4,
@@ -148,6 +164,9 @@ pub fn regulars(size: ArmySize) -> usize {
         ArmySize::Large => 10,
     }
 }
+
+/// Bir efendinin yerini aldığı düz birlik sayısı (denge).
+pub const LORD_COST: usize = 2;
 
 const HEAVEN_LINE: [Kind; 4] = [Kind::Guard, Kind::Archer, Kind::Guard, Kind::Seraph];
 const REBEL_LINE: [Kind; 6] = [Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::RedDemon, Kind::EyeBeast, Kind::Imp];
@@ -160,9 +179,13 @@ pub fn deploy(b: &mut Battle) {
     heaven.extend((0..n + carry.extra[0] as usize).map(|i| HEAVEN_LINE[i % HEAVEN_LINE.len()]));
     // isyanın tek komutanı Lucifer; az komutanını sayıyla kapatır. Seferde
     // isyana geçmiş melekler (Azazel, Semyaza) her cephede onun yanındadır.
+    // Cehennem efendileri her biri iki düz birliğin yerini alır.
     let mut rebel = vec![Kind::Lucifer];
     rebel.extend(Kind::ALL.iter().copied().filter(|k| Carry::has(carry.fallen, *k) && here(k)));
-    rebel.extend((0..n + rebel_extra(b.setup.front) + carry.extra[1] as usize).map(|i| REBEL_LINE[i % REBEL_LINE.len()]));
+    let lords: Vec<Kind> = lords(&b.setup).into_iter().filter(here).collect();
+    let line = (n + rebel_extra(b.setup.front) + carry.extra[1] as usize).saturating_sub(lords.len() * LORD_COST);
+    rebel.extend(lords);
+    rebel.extend((0..line).map(|i| REBEL_LINE[i % REBEL_LINE.len()]));
     for (side, army, anchor_col) in [(Side::Heaven, heaven, 1), (Side::Rebel, rebel, COLS - 2)] {
         let anchor = Hex::from_offset(anchor_col, ROWS / 2);
         let mut spots: Vec<Hex> = b
@@ -252,5 +275,10 @@ mod tests {
         assert_eq!(b.units.iter().find(|u| u.kind == Kind::Michael).unwrap().hp, Kind::Michael.stats().hp - 3);
         let plain = Battle::new(Setup { front: Front::Council, ..Setup::default() });
         assert_eq!(b.alive(Side::Rebel).count(), plain.alive(Side::Rebel).count() + 3);
+        assert_eq!(plain.units.iter().filter(|u| u.kind.is_lord()).count(), 2);
+        let chosen = Battle::new(Setup { lords: lord_bit(Kind::Satan) | lord_bit(Kind::Mammon), ..Setup::default() });
+        let mut lords: Vec<Kind> = chosen.units.iter().filter(|u| u.kind.is_lord()).map(|u| u.kind).collect();
+        lords.sort_by_key(|k| k.index());
+        assert_eq!(lords, vec![Kind::Mammon, Kind::Satan]);
     }
 }

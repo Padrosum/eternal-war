@@ -405,7 +405,7 @@ pub fn show(
                     Side::Heaven => Color::srgb(0.40, 0.25, 0.02),
                     Side::Rebel => Color::srgb(0.51, 0.086, 0.063),
                 };
-                (r.name.to_string(), ink, format!("{owner} · {}", lang::front(r.front)), format!("{}{state}", lang::front_lore(r.front)))
+                (r.name.to_string(), ink, format!("{owner} · {}\nEfendisi: {}", lang::front(r.front), lang::kind(r.lord)), format!("{}{state}", lang::front_lore(r.front)))
             }
             None => (String::new(), crate::hud::INK, String::new(), String::new()),
         },
