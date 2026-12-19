@@ -1,0 +1,731 @@
+//! Bir cephenin taktik savaşı: harita, birlikler, hareket, d6 zar havuzu ile
+//! çarpışma, tur başı etkileri, Kızıl Ay, şüphe ve zafer.
+//!
+//! Zar kuralı: saldıran `atk + değiştiriciler` kadar d6 atar, 4+ isabet
+//! (Azrail 3+). Savunan `def + arazi` kadar atar, her 5+ bir isabeti keser.
+//! Yakın dövüşte sağ kalan savunan `atk − 1` zarla karşılık verir.
+
+use std::collections::{BTreeMap, BinaryHeap};
+use std::cmp::Reverse;
+
+use super::hex::Hex;
+use super::rng::Pcg32;
+use super::units::{Ability, Kind, Side, Terrain};
+
+pub const HIT_ON: u8 = 4;
+pub const REAPER_HIT_ON: u8 = 3;
+pub const BLOCK_ON: u8 = 5;
+pub const MAX_DICE: u8 = 10;
+/// İsyan tahtı arka arkaya bu kadar kendi turu başında tutarsa kazanır.
+pub const HOLD_TO_WIN: u8 = 3;
+
+/// Şüphe bu değere ulaşınca Azazel/Semyaza taraf değiştirir.
+pub const DOUBT_LIMIT: u8 = 4;
+
+#[derive(Clone, Debug)]
+pub struct Unit {
+    pub id: u32,
+    pub kind: Kind,
+    pub side: Side,
+    pub hex: Hex,
+    pub hp: u8,
+    pub moved: bool,
+    pub attacked: bool,
+    pub doubt: u8,
+}
+
+impl Unit {
+    pub fn alive(&self) -> bool {
+        self.hp > 0
+    }
+
+    pub fn done(&self) -> bool {
+        self.attacked
+    }
+}
+
+/// Zarlara eklenen ya da çıkarılan şey; arayüz okunur bir liste gösterir.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mod {
+    Banner(Kind),
+    Flank(u8),
+    Terrain(Terrain, i8),
+    BloodMoon,
+    Adjacent,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Roll {
+    pub dice: Vec<u8>,
+    pub need: u8,
+    pub mods: Vec<Mod>,
+}
+
+impl Roll {
+    pub fn successes(&self) -> u8 {
+        self.dice.iter().filter(|d| **d >= self.need).count() as u8
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Exchange {
+    pub attack: Roll,
+    pub defense: Roll,
+    pub damage: u8,
+    pub killed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Combat {
+    pub attacker: u32,
+    pub defender: u32,
+    pub ranged: bool,
+    pub strike: Exchange,
+    pub counter: Option<Exchange>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    TurnStart { side: Side, round: u32 },
+    BloodMoon,
+    Healed { unit: u32, amount: u8 },
+    Doubt { unit: u32, level: u8 },
+    Calmed { unit: u32, level: u8 },
+    Defected { unit: u32 },
+    Died { unit: u32 },
+    Holding { side: Side, turns: u8 },
+    Victory { side: Side, reason: WinReason },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WinReason {
+    Annihilation,
+    LeaderFell,
+    Throne,
+    TimeUp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Front {
+    /// Göksel Meclis: Taht önü, ortada taht.
+    Council,
+    /// Bahçe Sınırı: Adem ile Havva'nın bahçesinin üstündeki gökler.
+    Garden,
+    /// Kan Gölleri: kızıl yağmurun ilk düştüğü yer.
+    BloodLakes,
+    /// Gölge Kıyısı: Lucifer'ın sürüleceği karanlık.
+    ShadowShore,
+}
+
+impl Front {
+    pub const ALL: [Front; 4] = [Front::Council, Front::Garden, Front::BloodLakes, Front::ShadowShore];
+
+    pub fn index(self) -> usize {
+        Front::ALL.iter().position(|f| *f == self).unwrap_or(0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmySize {
+    Small,
+    Medium,
+    Large,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Setup {
+    pub front: Front,
+    pub size: ArmySize,
+    pub seed: u64,
+    pub blood_moon: bool,
+    pub leader_rule: bool,
+    pub max_rounds: u32,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Setup { front: Front::Council, size: ArmySize::Medium, seed: 1, blood_moon: true, leader_rule: true, max_rounds: 20 }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Battle {
+    pub setup: Setup,
+    pub map: BTreeMap<Hex, Terrain>,
+    pub units: Vec<Unit>,
+    pub round: u32,
+    pub active: Side,
+    pub rng: Pcg32,
+    pub blood_moon: bool,
+    pub moon_last_round: bool,
+    pub hold: [u8; 2],
+    pub winner: Option<(Side, WinReason)>,
+    pub events: Vec<Event>,
+    pub cols: i32,
+    pub rows: i32,
+}
+
+impl Battle {
+    pub fn new(setup: Setup) -> Battle {
+        let mut rng = Pcg32::new(setup.seed);
+        let (cols, rows, map) = super::front::generate(setup.front, &mut rng);
+        let mut b = Battle {
+            setup,
+            map,
+            units: Vec::new(),
+            round: 1,
+            active: Side::Heaven,
+            rng,
+            blood_moon: false,
+            moon_last_round: false,
+            hold: [0, 0],
+            winner: None,
+            events: Vec::new(),
+            cols,
+            rows,
+        };
+        super::front::deploy(&mut b);
+        b.events.push(Event::TurnStart { side: Side::Heaven, round: 1 });
+        b
+    }
+
+    pub fn unit(&self, id: u32) -> Option<&Unit> {
+        self.units.iter().find(|u| u.id == id && u.alive())
+    }
+
+    fn unit_mut(&mut self, id: u32) -> Option<&mut Unit> {
+        self.units.iter_mut().find(|u| u.id == id && u.alive())
+    }
+
+    pub fn unit_at(&self, h: Hex) -> Option<&Unit> {
+        self.units.iter().find(|u| u.alive() && u.hex == h)
+    }
+
+    pub fn alive(&self, side: Side) -> impl Iterator<Item = &Unit> {
+        self.units.iter().filter(move |u| u.alive() && u.side == side)
+    }
+
+    pub fn throne(&self) -> Option<Hex> {
+        self.map.iter().find(|(_, t)| **t == Terrain::Throne).map(|(h, _)| *h)
+    }
+
+    pub fn add_unit(&mut self, kind: Kind, side: Side, hex: Hex) -> u32 {
+        let id = self.units.len() as u32 + 1;
+        self.units.push(Unit { id, kind, side, hex, hp: kind.stats().hp, moved: false, attacked: false, doubt: 0 });
+        id
+    }
+
+    // ------------------------------------------------------------ hareket
+
+    /// Bu tur için hareket puanı (Cebrail'in borusu dahil).
+    pub fn move_points(&self, u: &Unit) -> u8 {
+        let base = u.kind.stats().mov;
+        let herald = self.alive(u.side).any(|o| {
+            o.id != u.id && o.kind.stats().ability == Ability::Herald && o.hex.distance(u.hex) <= 2
+        });
+        base + herald as u8
+    }
+
+    fn enemy_adjacent(&self, side: Side, h: Hex) -> bool {
+        h.neighbors().iter().any(|n| self.unit_at(*n).is_some_and(|o| o.side != side))
+    }
+
+    /// Ulaşılabilir karolar ve (maliyet, önceki karo). Düşmandan geçilmez;
+    /// dosttan geçilir ama üstünde durulmaz; düşmana bitişik karoya giren
+    /// durur (kontrol bölgesi).
+    pub fn reachable(&self, id: u32) -> BTreeMap<Hex, (u8, Hex)> {
+        let start = self.unit(id).map(|u| u.hex);
+        self.search(id).into_iter().filter(|(h, _)| Some(*h) != start && self.unit_at(*h).is_none()).collect()
+    }
+
+    /// Bütün arama ağacı: dostların durduğu ara karolar dahil (yol kurmak için).
+    fn search(&self, id: u32) -> BTreeMap<Hex, (u8, Hex)> {
+        let Some(u) = self.unit(id) else { return BTreeMap::new() };
+        if u.moved || u.attacked {
+            return BTreeMap::new();
+        }
+        let mp = self.move_points(u);
+        let mut best: BTreeMap<Hex, (u8, Hex)> = BTreeMap::new();
+        best.insert(u.hex, (0, u.hex));
+        let mut heap = BinaryHeap::new();
+        heap.push(Reverse((0u8, u.hex)));
+        while let Some(Reverse((cost, h))) = heap.pop() {
+            if best.get(&h).is_some_and(|(c, _)| *c < cost) {
+                continue;
+            }
+            // başlangıçtan başka bir yerde düşmana bitişiksek burada dururuz
+            if h != u.hex && self.enemy_adjacent(u.side, h) {
+                continue;
+            }
+            for n in h.neighbors() {
+                let Some(t) = self.map.get(&n) else { continue };
+                if self.unit_at(n).is_some_and(|o| o.side != u.side) {
+                    continue;
+                }
+                let c = cost + t.move_cost();
+                if c > mp {
+                    continue;
+                }
+                if best.get(&n).is_none_or(|(old, _)| c < *old) {
+                    best.insert(n, (c, h));
+                    heap.push(Reverse((c, n)));
+                }
+            }
+        }
+        best
+    }
+
+    pub fn path_to(&self, id: u32, dest: Hex) -> Option<Vec<Hex>> {
+        if !self.reachable(id).contains_key(&dest) {
+            return None;
+        }
+        let reach = self.search(id);
+        let start = self.unit(id)?.hex;
+        let mut path = vec![dest];
+        let mut at = dest;
+        while at != start {
+            at = reach.get(&at).map(|(_, p)| *p)?;
+            path.push(at);
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    pub fn move_unit(&mut self, id: u32, dest: Hex) -> Option<Vec<Hex>> {
+        if self.winner.is_some() || self.unit(id)?.side != self.active {
+            return None;
+        }
+        let path = self.path_to(id, dest)?;
+        let u = self.unit_mut(id)?;
+        u.hex = dest;
+        u.moved = true;
+        Some(path)
+    }
+
+    // ------------------------------------------------------------ saldırı
+
+    pub fn can_attack(&self, id: u32, target: u32) -> bool {
+        let (Some(a), Some(d)) = (self.unit(id), self.unit(target)) else { return false };
+        !a.attacked && a.side == self.active && a.side != d.side && a.hex.distance(d.hex) <= a.kind.stats().range as i32
+    }
+
+    pub fn targets(&self, id: u32) -> Vec<u32> {
+        self.units.iter().filter(|d| d.alive() && self.can_attack(id, d.id)).map(|d| d.id).collect()
+    }
+
+    /// Saldırı zarı sayısı ve değiştiriciler (zar atmadan; yapay zekâ da kullanır).
+    pub fn attack_dice(&self, a: &Unit, d: &Unit, from: Hex, counter: bool) -> (u8, Vec<Mod>) {
+        let s = a.kind.stats();
+        let mut n = if counter { s.atk.saturating_sub(1).max(1) as i8 } else { s.atk as i8 };
+        let mut mods = Vec::new();
+        if !counter {
+            // komutan sancağı: bitişik dost Michael/Lucifer
+            if let Some(b) = self.alive(a.side).find(|o| o.id != a.id && o.kind.stats().ability == Ability::Banner && o.hex.distance(from) == 1) {
+                n += 1;
+                mods.push(Mod::Banner(b.kind));
+            }
+            // kuşatma: savunana bitişik diğer dostlar (en çok +2)
+            let flank = d
+                .hex
+                .neighbors()
+                .iter()
+                .filter(|h| **h != from && self.unit_at(**h).is_some_and(|o| o.side == a.side && o.id != a.id))
+                .count()
+                .min(2) as u8;
+            if flank > 0 {
+                n += flank as i8;
+                mods.push(Mod::Flank(flank));
+            }
+            if s.range > 1 && from.distance(d.hex) == 1 {
+                n -= 1;
+                mods.push(Mod::Adjacent);
+            }
+        }
+        if let Some(t) = self.map.get(&from) {
+            let k = t.atk_bonus(a.side);
+            if k != 0 {
+                n += k;
+                mods.push(Mod::Terrain(*t, k));
+            }
+        }
+        if self.blood_moon && a.side == Side::Rebel {
+            n += 1;
+            mods.push(Mod::BloodMoon);
+        }
+        (n.clamp(1, MAX_DICE as i8) as u8, mods)
+    }
+
+    pub fn defense_dice(&self, d: &Unit) -> (u8, Vec<Mod>) {
+        let mut n = d.kind.stats().def as i8;
+        let mut mods = Vec::new();
+        if let Some(t) = self.map.get(&d.hex) {
+            let k = t.def_bonus();
+            if k != 0 {
+                n += k;
+                mods.push(Mod::Terrain(*t, k));
+            }
+        }
+        (n.clamp(0, MAX_DICE as i8) as u8, mods)
+    }
+
+    fn hit_need(k: Kind) -> u8 {
+        if k.stats().ability == Ability::Reaper { REAPER_HIT_ON } else { HIT_ON }
+    }
+
+    /// Beklenen hasar (zar atmadan).
+    pub fn expected_damage(&self, a: &Unit, d: &Unit, from: Hex) -> f32 {
+        let (n, _) = self.attack_dice(a, d, from, false);
+        let p = (7 - Self::hit_need(a.kind)) as f32 / 6.0;
+        let (m, _) = self.defense_dice(d);
+        (n as f32 * p - m as f32 * (7 - BLOCK_ON) as f32 / 6.0).max(0.1)
+    }
+
+    fn exchange(&mut self, a_id: u32, d_id: u32, counter: bool) -> Exchange {
+        let a = self.unit(a_id).cloned().expect("saldıran yok");
+        let d = self.unit(d_id).cloned().expect("savunan yok");
+        let (n, mods) = self.attack_dice(&a, &d, a.hex, counter);
+        let attack = Roll { dice: (0..n).map(|_| self.rng.d6()).collect(), need: Self::hit_need(a.kind), mods };
+        let (m, dmods) = self.defense_dice(&d);
+        let defense = Roll { dice: (0..m).map(|_| self.rng.d6()).collect(), need: BLOCK_ON, mods: dmods };
+        let damage = attack.successes().saturating_sub(defense.successes());
+        let target = self.unit_mut(d_id).expect("savunan yok");
+        target.hp = target.hp.saturating_sub(damage);
+        let killed = target.hp == 0;
+        if killed {
+            self.events.push(Event::Died { unit: d_id });
+            self.on_death(&d);
+        }
+        Exchange { attack, defense, damage, killed }
+    }
+
+    pub fn attack(&mut self, id: u32, target: u32) -> Option<Combat> {
+        if self.winner.is_some() || !self.can_attack(id, target) {
+            return None;
+        }
+        let a = self.unit(id)?.clone();
+        let d = self.unit(target)?.clone();
+        let ranged = a.hex.distance(d.hex) > 1;
+        {
+            let u = self.unit_mut(id)?;
+            u.attacked = true;
+            u.moved = true;
+        }
+        let strike = self.exchange(id, target, false);
+        let counter = if !strike.killed && !ranged { Some(self.exchange(target, id, true)) } else { None };
+        self.check_victory();
+        Some(Combat { attacker: id, defender: target, ranged, strike, counter })
+    }
+
+    /// Ölüm şüpheyi büyütür: bitişikteki şüpheli dostlar sarsılır.
+    fn on_death(&mut self, dead: &Unit) {
+        let ids: Vec<u32> = self
+            .units
+            .iter()
+            .filter(|u| {
+                u.alive()
+                    && u.side == dead.side
+                    && u.side == Side::Heaven
+                    && u.kind.stats().ability == Ability::Doubt
+                    && u.hex.distance(dead.hex) <= 1
+            })
+            .map(|u| u.id)
+            .collect();
+        for id in ids {
+            self.add_doubt(id);
+        }
+    }
+
+    fn add_doubt(&mut self, id: u32) {
+        let Some(u) = self.unit_mut(id) else { return };
+        u.doubt += 1;
+        let level = u.doubt;
+        if level >= DOUBT_LIMIT {
+            u.side = Side::Rebel;
+            u.doubt = 0;
+            self.events.push(Event::Defected { unit: id });
+        } else {
+            self.events.push(Event::Doubt { unit: id, level });
+        }
+    }
+
+    // ------------------------------------------------------------ tur
+
+    pub fn end_turn(&mut self) {
+        if self.winner.is_some() {
+            return;
+        }
+        self.active = self.active.other();
+        if self.active == Side::Heaven {
+            self.round += 1;
+            if self.round > self.setup.max_rounds {
+                self.time_up();
+                return;
+            }
+            self.roll_moon();
+        }
+        self.events.push(Event::TurnStart { side: self.active, round: self.round });
+        let side = self.active;
+        for u in self.units.iter_mut().filter(|u| u.side == side) {
+            u.moved = false;
+            u.attacked = false;
+        }
+        self.heal(side);
+        self.calm(side);
+        self.hold_throne(side);
+        self.check_victory();
+    }
+
+    fn roll_moon(&mut self) {
+        let was = self.blood_moon;
+        self.blood_moon = self.setup.blood_moon && !was && self.round >= 2 && self.rng.chance(0.3);
+        if self.blood_moon {
+            self.events.push(Event::BloodMoon);
+            let doubters: Vec<u32> = self
+                .alive(Side::Heaven)
+                .filter(|u| u.kind.stats().ability == Ability::Doubt)
+                .map(|u| u.id)
+                .collect();
+            for id in doubters {
+                if self.rng.chance(0.5) {
+                    self.add_doubt(id);
+                }
+            }
+        }
+    }
+
+    /// "Korkma!": tur başında Michael'ın yanındaki şüphelinin şüphesi azalır.
+    fn calm(&mut self, side: Side) {
+        let michael: Vec<Hex> = self.alive(side).filter(|u| u.kind == Kind::Michael).map(|u| u.hex).collect();
+        let mut calmed = Vec::new();
+        for u in self.units.iter_mut().filter(|u| u.alive() && u.side == side && u.doubt > 0) {
+            if michael.iter().any(|h| h.distance(u.hex) <= 1) {
+                u.doubt -= 1;
+                calmed.push((u.id, u.doubt));
+            }
+        }
+        for (unit, level) in calmed {
+            self.events.push(Event::Calmed { unit, level });
+        }
+    }
+
+    fn heal(&mut self, side: Side) {
+        let healers: Vec<Hex> = self.alive(side).filter(|u| u.kind.stats().ability == Ability::Heal).map(|u| u.hex).collect();
+        let mut healed = Vec::new();
+        for u in self.units.iter_mut().filter(|u| u.alive() && u.side == side) {
+            if healers.iter().any(|h| h.distance(u.hex) <= 1) {
+                let max = u.kind.stats().hp;
+                if u.hp < max {
+                    u.hp += 1;
+                    healed.push(u.id);
+                }
+            }
+        }
+        for id in healed {
+            self.events.push(Event::Healed { unit: id, amount: 1 });
+        }
+    }
+
+    /// Taht kuşatanındır: Göksel Ordu tahtta başlar, onu üç tur tutan isyan kazanır.
+    fn hold_throne(&mut self, side: Side) {
+        if side != Side::Rebel {
+            return;
+        }
+        let Some(t) = self.throne() else { return };
+        let holder = self.unit_at(t).map(|u| u.side);
+        if holder == Some(side) {
+            self.hold[side.index()] += 1;
+            self.events.push(Event::Holding { side, turns: self.hold[side.index()] });
+            if self.hold[side.index()] >= HOLD_TO_WIN {
+                self.win(side, WinReason::Throne);
+            }
+        } else {
+            self.hold[side.index()] = 0;
+        }
+    }
+
+    fn time_up(&mut self) {
+        let score = |s: Side| self.alive(s).map(|u| u.hp as u32 + if u.kind.stats().hero { 3 } else { 0 }).sum::<u32>();
+        let side = if score(Side::Rebel) > score(Side::Heaven) { Side::Rebel } else { Side::Heaven };
+        self.win(side, WinReason::TimeUp);
+    }
+
+    fn win(&mut self, side: Side, reason: WinReason) {
+        if self.winner.is_none() {
+            self.winner = Some((side, reason));
+            self.events.push(Event::Victory { side, reason });
+        }
+    }
+
+    pub fn check_victory(&mut self) {
+        for side in [Side::Heaven, Side::Rebel] {
+            if self.alive(side).next().is_none() {
+                self.win(side.other(), WinReason::Annihilation);
+                return;
+            }
+            if self.setup.leader_rule {
+                let had = self.units.iter().any(|u| u.kind.is_leader() && u.kind.native_side() == side);
+                let has = self.alive(side).any(|u| u.kind.is_leader());
+                if had && !has {
+                    self.win(side.other(), WinReason::LeaderFell);
+                    return;
+                }
+            }
+        }
+    }
+
+    pub fn drain_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty(front: Front) -> Battle {
+        let mut b = Battle::new(Setup { front, seed: 3, ..Setup::default() });
+        b.units.clear();
+        b.map.clear();
+        for r in 0..b.rows {
+            for c in 0..b.cols {
+                b.map.insert(Hex::from_offset(c, r), Terrain::Cloud);
+            }
+        }
+        b
+    }
+
+    #[test]
+    fn zone_of_control_stops_movement() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Seraph, Side::Heaven, Hex::from_offset(2, 4));
+        b.add_unit(Kind::RedDemon, Side::Rebel, Hex::from_offset(5, 4));
+        let reach = b.reachable(a);
+        // düşmana bitişik karoya girilir ama ötesine geçilmez
+        let beyond = Hex::from_offset(6, 4);
+        assert!(!reach.contains_key(&beyond));
+        assert!(reach.contains_key(&Hex::from_offset(4, 4)));
+        assert!(!reach.contains_key(&Hex::from_offset(5, 4)));
+    }
+
+    #[test]
+    fn terrain_costs_movement() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(2, 4));
+        let target = Hex::from_offset(5, 4);
+        assert!(b.reachable(a).contains_key(&target));
+        for h in [Hex::from_offset(3, 4), Hex::from_offset(4, 4)] {
+            b.map.insert(h, Terrain::Blood);
+        }
+        for n in Hex::from_offset(3, 4).neighbors().into_iter().chain(Hex::from_offset(4, 4).neighbors()) {
+            if b.map.contains_key(&n) && n != Hex::from_offset(2, 4) && n != target {
+                b.map.insert(n, Terrain::Garden);
+            }
+        }
+        assert!(!b.reachable(a).contains_key(&target));
+    }
+
+    #[test]
+    fn modifiers_add_dice() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(3, 4));
+        let d = b.add_unit(Kind::RedDemon, Side::Rebel, Hex::from_offset(4, 4));
+        let (n, _) = b.attack_dice(b.unit(a).unwrap(), b.unit(d).unwrap(), Hex::from_offset(3, 4), false);
+        assert_eq!(n, 3);
+        // Michael bitişikte: +1; demonun öbür yanında bir melek: +1 kuşatma
+        b.add_unit(Kind::Michael, Side::Heaven, Hex::from_offset(3, 3));
+        b.add_unit(Kind::Seraph, Side::Heaven, Hex::from_offset(5, 4));
+        let (n, mods) = b.attack_dice(b.unit(a).unwrap(), b.unit(d).unwrap(), Hex::from_offset(3, 4), false);
+        assert!(mods.contains(&Mod::Banner(Kind::Michael)), "{mods:?}");
+        assert!(n >= 5, "{n} {mods:?}");
+        // savunan bahçede: +1 savunma zarı
+        b.map.insert(Hex::from_offset(4, 4), Terrain::Garden);
+        assert_eq!(b.defense_dice(b.unit(d).unwrap()).0, 3);
+    }
+
+    #[test]
+    fn damage_is_hits_minus_blocks() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Michael, Side::Heaven, Hex::from_offset(3, 4));
+        let d = b.add_unit(Kind::EyeBeast, Side::Rebel, Hex::from_offset(4, 4));
+        b.add_unit(Kind::Lucifer, Side::Rebel, Hex::from_offset(8, 6));
+        let before = b.unit(d).unwrap().hp;
+        let c = b.attack(a, d).expect("saldırı");
+        let s = &c.strike;
+        assert_eq!(s.damage, s.attack.successes().saturating_sub(s.defense.successes()));
+        assert_eq!(b.units.iter().find(|u| u.id == d).unwrap().hp, before.saturating_sub(s.damage));
+        assert!(b.unit(a).unwrap().attacked);
+        assert!(b.attack(a, d).is_none(), "ikinci saldırı yok");
+    }
+
+    #[test]
+    fn ranged_has_no_counter() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Archer, Side::Heaven, Hex::from_offset(2, 4));
+        let d = b.add_unit(Kind::EyeBeast, Side::Rebel, Hex::from_offset(4, 4));
+        b.add_unit(Kind::Lucifer, Side::Rebel, Hex::from_offset(8, 6));
+        let c = b.attack(a, d).expect("menzilli saldırı");
+        assert!(c.ranged && c.counter.is_none());
+    }
+
+    #[test]
+    fn leader_death_ends_battle() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Azrael, Side::Heaven, Hex::from_offset(3, 4));
+        b.add_unit(Kind::Michael, Side::Heaven, Hex::from_offset(1, 1));
+        let l = b.add_unit(Kind::Lucifer, Side::Rebel, Hex::from_offset(4, 4));
+        b.add_unit(Kind::Imp, Side::Rebel, Hex::from_offset(8, 6));
+        b.units.iter_mut().find(|u| u.id == l).unwrap().hp = 1;
+        // 1 canı kalan Lucifer'a birkaç saldırı yeter
+        for _ in 0..20 {
+            if b.winner.is_some() {
+                break;
+            }
+            b.units.iter_mut().find(|u| u.id == a).unwrap().attacked = false;
+            b.attack(a, l);
+        }
+        assert_eq!(b.winner, Some((Side::Heaven, WinReason::LeaderFell)));
+    }
+
+    #[test]
+    fn doubters_defect() {
+        let mut b = empty(Front::Garden);
+        let z = b.add_unit(Kind::Azazel, Side::Heaven, Hex::from_offset(3, 4));
+        b.add_unit(Kind::Michael, Side::Heaven, Hex::from_offset(1, 1));
+        b.add_unit(Kind::Lucifer, Side::Rebel, Hex::from_offset(8, 6));
+        for _ in 0..DOUBT_LIMIT {
+            let g = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(3, 5));
+            let dead = b.unit(g).unwrap().clone();
+            b.units.iter_mut().find(|u| u.id == g).unwrap().hp = 0;
+            b.on_death(&dead);
+        }
+        assert_eq!(b.unit(z).unwrap().side, Side::Rebel);
+        assert!(b.drain_events().contains(&Event::Defected { unit: z }));
+    }
+
+    #[test]
+    fn healer_restores_neighbors() {
+        let mut b = empty(Front::Garden);
+        b.add_unit(Kind::Raphael, Side::Heaven, Hex::from_offset(3, 4));
+        let g = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(4, 4));
+        b.add_unit(Kind::Lucifer, Side::Rebel, Hex::from_offset(8, 6));
+        b.units.iter_mut().find(|u| u.id == g).unwrap().hp = 1;
+        b.end_turn();
+        b.end_turn();
+        assert_eq!(b.unit(g).unwrap().hp, 2);
+    }
+
+    #[test]
+    fn throne_holding_wins() {
+        let mut b = Battle::new(Setup { front: Front::Council, seed: 5, ..Setup::default() });
+        let t = b.throne().expect("mecliste taht var");
+        // tahttaki muhafızı kenara al, yerine bir isyancı koy
+        let guard = b.unit_at(t).expect("tahtta muhafız").id;
+        b.units.iter_mut().find(|u| u.id == guard).unwrap().hp = 0;
+        let id = b.alive(Side::Rebel).next().unwrap().id;
+        b.units.iter_mut().find(|u| u.id == id).unwrap().hex = t;
+        for _ in 0..(HOLD_TO_WIN * 2) {
+            b.end_turn();
+        }
+        assert_eq!(b.winner, Some((Side::Rebel, WinReason::Throne)));
+    }
+}
