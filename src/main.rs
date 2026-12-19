@@ -20,6 +20,7 @@ mod menu;
 mod fx;
 mod harita;
 mod ps2;
+mod rec;
 mod sefer;
 mod sim;
 mod sound;
@@ -181,7 +182,9 @@ pub fn env<T: std::str::FromStr>(key: &str) -> Option<T> {
 
 fn main() {
     let shot_path = std::env::var("EW_SHOT").ok().filter(|s| !s.is_empty());
-    let shot_mode = shot_path.is_some();
+    let recording = rec::Rec::from_env();
+    let shot_mode = shot_path.is_some() || recording.is_some();
+    let rec_mode = recording.is_some();
     let seed = if shot_mode {
         env("EW_SEED").unwrap_or(4)
     } else {
@@ -209,14 +212,14 @@ fn main() {
         sefer::demo(&mut game, env("EW_SHOT_FRONTS").unwrap_or(2));
     }
 
-    App::new()
-        .add_plugins(
+    let mut app = App::new();
+    app.add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         name: Some("eternal-war".into()),
                         title: "The Being One: Eternal War".into(),
-                        resolution: if shot_mode { WindowResolution::new(1600, 900) } else { WindowResolution::new(1280, 720) },
+                        resolution: if rec_mode { WindowResolution::new(1920, 1080) } else if shot_mode { WindowResolution::new(1600, 900) } else { WindowResolution::new(1280, 720) },
                         resizable: !shot_mode,
                         present_mode: if shot_mode { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
                         ..default()
@@ -278,8 +281,11 @@ fn main() {
             )
                 .chain(),
         )
-        .add_systems(Update, (shot_capture, tick_banner))
-        .run();
+        .add_systems(Update, (shot_capture, tick_banner));
+    if let Some(r) = recording {
+        rec::install(&mut app, r);
+    }
+    app.run();
 }
 
 fn in_menu(screen: Res<Screen>) -> bool {
