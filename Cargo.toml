@@ -3,7 +3,7 @@ name = "eternal-war"
 version = "0.1.0"
 edition = "2024"
 authors = ["Alihan Karakuş"]
-description = "The Beging One: Eternal War — Yeni Yaratılış'ın birinci çağ isyanı, PS2 görünümlü altıgen sıra tabanlı strateji"
+description = "The Being One: Eternal War — Yeni Yaratılış'ın birinci çağ isyanı, PS2 görünümlü altıgen sıra tabanlı strateji"
 publish = false
 license = "GPL-3.0-or-later"
 

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::battle::{ArmySize, Battle, Front};
+use super::battle::{ArmySize, Battle, Carry, Front};
 use super::hex::Hex;
 use super::rng::Pcg32;
 use super::units::{Kind, Side, Terrain};
@@ -154,12 +154,15 @@ const REBEL_LINE: [Kind; 6] = [Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::Re
 
 pub fn deploy(b: &mut Battle) {
     let n = regulars(b.setup.size);
-    let heroes = heroes(b.setup.front);
-    let mut heaven: Vec<Kind> = heroes.to_vec();
-    heaven.extend((0..n).map(|i| HEAVEN_LINE[i % HEAVEN_LINE.len()]));
-    // isyanın tek komutanı Lucifer; az komutanını sayıyla kapatır
+    let carry = b.setup.carry;
+    let here = |k: &Kind| !Carry::has(carry.absent, *k);
+    let mut heaven: Vec<Kind> = heroes(b.setup.front).iter().copied().filter(|k| here(k) && !Carry::has(carry.fallen, *k)).collect();
+    heaven.extend((0..n + carry.extra[0] as usize).map(|i| HEAVEN_LINE[i % HEAVEN_LINE.len()]));
+    // isyanın tek komutanı Lucifer; az komutanını sayıyla kapatır. Seferde
+    // isyana geçmiş melekler (Azazel, Semyaza) her cephede onun yanındadır.
     let mut rebel = vec![Kind::Lucifer];
-    rebel.extend((0..n + rebel_extra(b.setup.front)).map(|i| REBEL_LINE[i % REBEL_LINE.len()]));
+    rebel.extend(Kind::ALL.iter().copied().filter(|k| Carry::has(carry.fallen, *k) && here(k)));
+    rebel.extend((0..n + rebel_extra(b.setup.front) + carry.extra[1] as usize).map(|i| REBEL_LINE[i % REBEL_LINE.len()]));
     for (side, army, anchor_col) in [(Side::Heaven, heaven, 1), (Side::Rebel, rebel, COLS - 2)] {
         let anchor = Hex::from_offset(anchor_col, ROWS / 2);
         let mut spots: Vec<Hex> = b
@@ -190,6 +193,13 @@ pub fn deploy(b: &mut Battle) {
         }
         for (kind, at) in army.into_iter().zip(spots) {
             b.add_unit(kind, side, at);
+        }
+    }
+    // yaralar: komutan en az 1 canla gelir
+    for u in &mut b.units {
+        let w = carry.wounds[u.kind.index()];
+        if w > 0 && u.kind.stats().hero {
+            u.hp = u.hp.saturating_sub(w).max(1);
         }
     }
 }
@@ -227,5 +237,20 @@ mod tests {
                 assert!(b.alive(Side::Rebel).any(|u| u.kind == Kind::Lucifer));
             }
         }
+    }
+
+    #[test]
+    fn carry_moves_fallen_angels_and_applies_wounds() {
+        let mut carry = Carry { extra: [0, 2], ..Carry::default() };
+        carry.fallen |= 1 << Kind::Azazel.index();
+        carry.absent |= 1 << Kind::Gabriel.index();
+        carry.wounds[Kind::Michael.index()] = 3;
+        let b = Battle::new(Setup { front: Front::Council, carry, ..Setup::default() });
+        let az = b.units.iter().find(|u| u.kind == Kind::Azazel).unwrap();
+        assert_eq!(az.side, Side::Rebel);
+        assert!(!b.units.iter().any(|u| u.kind == Kind::Gabriel));
+        assert_eq!(b.units.iter().find(|u| u.kind == Kind::Michael).unwrap().hp, Kind::Michael.stats().hp - 3);
+        let plain = Battle::new(Setup { front: Front::Council, ..Setup::default() });
+        assert_eq!(b.alive(Side::Rebel).count(), plain.alive(Side::Rebel).count() + 3);
     }
 }

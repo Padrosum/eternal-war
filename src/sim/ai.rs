@@ -140,7 +140,6 @@ pub fn next_action(b: &Battle) -> Action {
 }
 
 /// Bir tarafın bütün turunu oynar (testler ve hızlı benzetim için).
-#[cfg(test)]
 pub fn play_turn(b: &mut Battle) {
     for _ in 0..200 {
         match next_action(b) {

@@ -1,0 +1,194 @@
+//! Kayıt: savaşın kurulumu ve oynanan eylemler. Kurallar deterministik
+//! olduğundan aynı kurulum ve aynı eylemler aynı savaşı (aynı zarları) verir;
+//! yükleme eylemleri baştan oynatır. Biçim düz metin, satır satır.
+
+use super::ai::Action;
+use super::battle::{ArmySize, Battle, Carry, Front, Setup, WinReason};
+use super::campaign::Campaign;
+use super::hex::Hex;
+use super::units::Side;
+
+pub const MAGIC: &str = "eternal-war-kayit 1";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SaveData {
+    /// Menüdeki taraf seçimi (0 Göksel Ordu, 1 İsyan, 2 iki oyuncu, 3 izle).
+    pub mode: u8,
+    /// Menü ayarları (seferin sonraki cephelerinin temeli).
+    pub base: Setup,
+    pub campaign: Option<Campaign>,
+    /// Süren savaş: kurulum ve o ana dek oynanan eylemler.
+    pub battle: Option<(Setup, Vec<Action>)>,
+}
+
+fn side(i: usize) -> Side {
+    if i == 1 { Side::Rebel } else { Side::Heaven }
+}
+
+fn setup_text(s: &Setup) -> String {
+    let c = &s.carry;
+    let mut out = format!(
+        "{} {} {} {} {} {} {} {} {} {}",
+        s.front.index(),
+        s.size.index(),
+        s.seed,
+        s.blood_moon as u8,
+        s.leader_rule as u8,
+        s.max_rounds,
+        c.extra[0],
+        c.extra[1],
+        c.fallen,
+        c.absent
+    );
+    for w in c.wounds {
+        out.push_str(&format!(" {w}"));
+    }
+    out
+}
+
+fn parse_setup(t: &str) -> Option<Setup> {
+    let v: Vec<u64> = t.split_whitespace().map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    if v.len() != 24 {
+        return None;
+    }
+    let mut wounds = [0u8; 14];
+    for (i, w) in wounds.iter_mut().enumerate() {
+        *w = v[10 + i] as u8;
+    }
+    Some(Setup {
+        front: *Front::ALL.get(v[0] as usize)?,
+        size: *ArmySize::ALL.get(v[1] as usize)?,
+        seed: v[2],
+        blood_moon: v[3] != 0,
+        leader_rule: v[4] != 0,
+        max_rounds: v[5] as u32,
+        carry: Carry { extra: [v[6] as u8, v[7] as u8], fallen: v[8] as u16, absent: v[9] as u16, wounds },
+    })
+}
+
+impl SaveData {
+    pub fn to_text(&self) -> String {
+        let mut out = format!("{MAGIC}\nmode {}\nbase {}\n", self.mode, setup_text(&self.base));
+        if let Some(c) = &self.campaign {
+            out.push_str(&format!("campaign {}\n", c.seed));
+            out.push_str(&format!("carry {}\n", setup_text(&Setup { carry: c.carry, ..self.base })));
+            for (f, s, r) in &c.results {
+                out.push_str(&format!("result {} {} {}\n", f.index(), s.index(), r.index()));
+            }
+        }
+        if let Some((setup, acts)) = &self.battle {
+            out.push_str(&format!("battle {}\n", setup_text(setup)));
+            for a in acts {
+                out.push_str(&match a {
+                    Action::Move { unit, to } => format!("m {unit} {} {}\n", to.q, to.r),
+                    Action::Attack { unit, target } => format!("a {unit} {target}\n"),
+                    Action::EndTurn => "e\n".into(),
+                });
+            }
+        }
+        out
+    }
+
+    pub fn from_text(text: &str) -> Option<SaveData> {
+        let mut lines = text.lines();
+        if lines.next()? != MAGIC {
+            return None;
+        }
+        let mut data = SaveData { mode: 0, base: Setup::default(), campaign: None, battle: None };
+        for line in lines {
+            let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let nums = || rest.split_whitespace().map(|x| x.parse::<i64>().ok()).collect::<Option<Vec<_>>>();
+            match key {
+                "mode" => data.mode = rest.trim().parse().ok()?,
+                "base" => data.base = parse_setup(rest)?,
+                "campaign" => data.campaign = Some(Campaign::new(rest.trim().parse().ok()?)),
+                "carry" => data.campaign.as_mut()?.carry = parse_setup(rest)?.carry,
+                "result" => {
+                    let v = nums()?;
+                    let r = (*Front::ALL.get(*v.first()? as usize)?, side(*v.get(1)? as usize), *WinReason::ALL.get(*v.get(2)? as usize)?);
+                    data.campaign.as_mut()?.results.push(r);
+                }
+                "battle" => data.battle = Some((parse_setup(rest)?, Vec::new())),
+                "m" => {
+                    let v = nums()?;
+                    let to = Hex::new(*v.get(1)? as i32, *v.get(2)? as i32);
+                    data.battle.as_mut()?.1.push(Action::Move { unit: *v.first()? as u32, to });
+                }
+                "a" => {
+                    let v = nums()?;
+                    data.battle.as_mut()?.1.push(Action::Attack { unit: *v.first()? as u32, target: *v.get(1)? as u32 });
+                }
+                "e" => data.battle.as_mut()?.1.push(Action::EndTurn),
+                "" => {}
+                _ => return None,
+            }
+        }
+        Some(data)
+    }
+}
+
+/// Eylemi kurallara uygular; geçersizse `false`.
+pub fn apply(b: &mut Battle, a: Action) -> bool {
+    match a {
+        Action::Move { unit, to } => b.move_unit(unit, to).is_some(),
+        Action::Attack { unit, target } => b.attack(unit, target).is_some(),
+        Action::EndTurn => {
+            b.end_turn();
+            true
+        }
+    }
+}
+
+/// Kurulumdan başlayıp eylemleri sırayla oynatır.
+pub fn replay(setup: Setup, acts: &[Action]) -> Option<Battle> {
+    let mut b = Battle::new(setup);
+    for a in acts {
+        if !apply(&mut b, *a) {
+            return None;
+        }
+    }
+    b.drain_events();
+    Some(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::ai;
+
+    #[test]
+    fn replay_reproduces_the_battle_exactly() {
+        let setup = Setup { seed: 77, front: Front::BloodLakes, ..Setup::default() };
+        let mut b = Battle::new(setup);
+        let mut acts = Vec::new();
+        for _ in 0..120 {
+            if b.winner.is_some() {
+                break;
+            }
+            let a = ai::next_action(&b);
+            assert!(apply(&mut b, a));
+            acts.push(a);
+        }
+        let mut camp = Campaign::new(5);
+        camp.results.push((Front::Council, Side::Rebel, WinReason::Throne));
+        camp.carry.fallen = 1 << 7;
+        camp.carry.wounds[3] = 2;
+        let data = SaveData { mode: 1, base: setup, campaign: Some(camp), battle: Some((setup, acts.clone())) };
+        let back = SaveData::from_text(&data.to_text()).expect("kayıt okunmalı");
+        assert_eq!(back.to_text(), data.to_text());
+        let r = replay(setup, &back.battle.unwrap().1).expect("yeniden oynanmalı");
+        assert_eq!(r.round, b.round);
+        assert_eq!(r.active, b.active);
+        assert_eq!(r.winner, b.winner);
+        assert_eq!(r.rng, b.rng);
+        for (x, y) in r.units.iter().zip(&b.units) {
+            assert_eq!((x.id, x.hp, x.hex, x.side), (y.id, y.hp, y.hex, y.side));
+        }
+    }
+
+    #[test]
+    fn broken_save_is_rejected() {
+        assert!(SaveData::from_text("rastgele").is_none());
+        assert!(SaveData::from_text(&format!("{MAGIC}\nbase 1 2 3\n")).is_none());
+    }
+}

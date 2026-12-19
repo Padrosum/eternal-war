@@ -3,7 +3,7 @@
 // Bevy sistemleri parametrelerini tek tek ister; sınır burada anlamsız.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
-//! The Beging One: Eternal War. Yeni Yaratılış'ın birinci çağında göklerdeki
+//! The Being One: Eternal War. Yeni Yaratılış'ın birinci çağında göklerdeki
 //! isyan, cephe cephe: altıgen tahtada sıra tabanlı savaş, d6 zar havuzu.
 //! Görüntü Infernal Till'in PS2 hattı ve modelleriyle.
 
@@ -15,9 +15,12 @@ mod dice_faces;
 mod hud;
 mod lang;
 mod menu;
+mod fx;
 mod ps2;
+mod sefer;
 mod sim;
 mod sound;
+mod store;
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,6 +69,13 @@ pub struct Game {
     pub ai_wait: f32,
     /// Savaş başladı mı (menüde arka plandaki tahta yalnız önizleme).
     pub started: bool,
+    /// Bu savaşta oynanan eylemler (kayıt bunları yeniden oynatır).
+    pub actions: Vec<sim::ai::Action>,
+    /// Menünün ayarları; seferde sonraki cephelerin temeli.
+    pub base: Setup,
+    pub campaign: Option<sim::campaign::Campaign>,
+    /// Biten savaş sefere işlendi mi.
+    pub recorded: bool,
 }
 
 impl Game {
@@ -79,6 +89,10 @@ impl Game {
             generation: 1,
             ai_wait: 0.6,
             started: false,
+            actions: Vec::new(),
+            base: setup,
+            campaign: None,
+            recorded: false,
         }
     }
 
@@ -117,6 +131,8 @@ impl Game {
 pub enum Screen {
     Menu,
     Battle,
+    /// Sefer haritası: cepheler, sonuçlar, taşınanlar, son.
+    Campaign,
 }
 
 /// Ekranın ortasında kısa süre görünen büyük duyuru (tur başı, Kızıl Ay, ihanet).
@@ -170,12 +186,22 @@ fn main() {
     if let Some(f) = env::<usize>("EW_FRONT") {
         setup.front = sim::battle::Front::ALL[f.min(3)];
     }
-    let screen = match (shot_mode, std::env::var("EW_SHOT_SCREEN").ok().as_deref()) {
+    store::init();
+    let shot_screen = std::env::var("EW_SHOT_SCREEN").ok();
+    let screen = match (shot_mode, shot_screen.as_deref()) {
         (true, Some("menu")) | (false, _) => Screen::Menu,
+        (true, Some("sefer")) => Screen::Campaign,
         _ => Screen::Battle,
     };
     let mut game = Game::new(setup, if shot_mode { Mode::Watch } else { Mode::Play(Side::Heaven) });
     game.started = screen == Screen::Battle;
+    // çekimde Kızıl Ay'ı zorla (kan yağmuru denemesi)
+    if env::<u8>("EW_SHOT_MOON").is_some() {
+        game.battle.blood_moon = true;
+    }
+    if screen == Screen::Campaign {
+        sefer::demo(&mut game, env("EW_SHOT_FRONTS").unwrap_or(2));
+    }
 
     App::new()
         .add_plugins(
@@ -183,7 +209,7 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         name: Some("eternal-war".into()),
-                        title: "The Beging One: Eternal War".into(),
+                        title: "The Being One: Eternal War".into(),
                         resolution: if shot_mode { WindowResolution::new(1600, 900) } else { WindowResolution::new(1280, 720) },
                         resizable: !shot_mode,
                         present_mode: if shot_mode { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
@@ -204,7 +230,8 @@ fn main() {
         .init_resource::<dice::DiceShow>()
         .init_resource::<board::CamRig>()
         .init_resource::<board::Weather>()
-        .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sound::setup).chain())
+        .init_resource::<fx::FxQueue>()
+        .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sefer::setup, fx::setup, sound::setup).chain())
         .add_systems(
             Update,
             (
@@ -213,9 +240,11 @@ fn main() {
                     board::camera_control,
                     board::pick,
                     menu::input.run_if(in_menu),
+                    sefer::input.run_if(in_campaign),
                     board::input.run_if(in_battle),
                     board::ai_drive.run_if(in_battle),
                     board::pump_events,
+                    sefer::after_battle,
                     board::walk,
                     board::sync_units,
                     board::marks,
@@ -231,6 +260,10 @@ fn main() {
                     hud::verdict,
                     hud::labels,
                     menu::show,
+                    sefer::show,
+                    fx::spawn,
+                    fx::particles,
+                    fx::blood_rain,
                     sound::play,
                 )
                     .chain(),
@@ -243,6 +276,10 @@ fn main() {
 
 fn in_menu(screen: Res<Screen>) -> bool {
     *screen == Screen::Menu
+}
+
+fn in_campaign(screen: Res<Screen>) -> bool {
+    *screen == Screen::Campaign
 }
 
 fn in_battle(screen: Res<Screen>) -> bool {

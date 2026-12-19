@@ -3,7 +3,7 @@
 use crate::sim::battle::{Event, Front, Mod, WinReason};
 use crate::sim::units::{Ability, Kind, Side, Terrain};
 
-pub const TITLE: &str = "THE BEGING ONE";
+pub const TITLE: &str = "THE BEING ONE";
 pub const SUBTITLE: &str = "ETERNAL WAR";
 pub const AGE: &str = "Birinci Çağ · Göklerdeki İsyan";
 
@@ -139,4 +139,38 @@ pub fn event(e: &Event, name: impl Fn(u32) -> String) -> Option<String> {
         Event::Holding { turns, .. } => format!("İsyan tahtta: {turns}/3."),
         Event::Victory { side: s, .. } => format!("{} kazandı.", side(*s)),
     })
+}
+
+// ------------------------------------------------------------ sefer
+
+pub const CAMPAIGN: &str = "BİRİNCİ ÇAĞ SEFERİ";
+pub const CAMPAIGN_INTRO: &str = "Dört cephe sırayla: Meclis, Bahçe, Kan Gölleri, Gölge Kıyısı. Kazanan sonraki cepheye iki ek birlikle girer; düşen komutan bir cephe gelemez, yaralı olan eksik canla gelir. Saf değiştiren melek bir daha dönmez.";
+
+pub fn note(n: &crate::sim::campaign::Note) -> String {
+    use crate::sim::campaign::Note;
+    match n {
+        Note::Fell(k) => format!("{} düştü; sonraki cepheye yetişemeyecek.", kind(*k)),
+        Note::LeaderWounded(k, w) => format!("{} düştü ama kalktı; sonraki cepheye {w} can eksik gelecek.", kind(*k)),
+        Note::Wounded(k, w) => format!("{} yaralı: sonraki cephede {w} can eksik.", kind(*k)),
+        Note::Defected(k) => format!("{} isyana geçti; bundan sonra Lucifer'in safında.", kind(*k)),
+        Note::Momentum(s) => format!("{} zaferle ilerliyor: sonraki cephede +2 birlik.", side(*s)),
+    }
+}
+
+pub fn ending(e: crate::sim::campaign::Ending) -> (&'static str, &'static str) {
+    use crate::sim::campaign::Ending;
+    match e {
+        Ending::Fall => (
+            "DÜŞÜŞ",
+            "İsyan bastırıldı. Michael'ın kılıcı Lucifer'i göklerin kıyısından aşağı itti; ardından gelenler Gölge Kıyısı'na sürüldü. Gökler yeniden altın, ama Kızıl Ay'ın izi bir daha silinmeyecek.",
+        ),
+        Ending::Eternal => (
+            "SONSUZ SAVAŞ",
+            "Ne taht düştü ne isyan söndü. Cepheler el değiştirdi, kanatlar kırıldı, ama gökler bir sınırla ikiye çizildi. Savaş bitmedi; yalnız bir sonraki çağa ertelendi.",
+        ),
+        Ending::Divided => (
+            "GÖKLER BÖLÜNDÜ",
+            "Lucifer tahtın basamağına çıktı. Michael'ın ordusu göklerin yarısına çekildi; Kızıl Ay artık her gece doğuyor. Birinci çağ bir zaferle değil, bir yarılmayla bitti.",
+        ),
+    }
 }

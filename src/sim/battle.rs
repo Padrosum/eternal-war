@@ -132,7 +132,43 @@ pub enum ArmySize {
     Large,
 }
 
-#[derive(Clone, Copy, Debug)]
+impl ArmySize {
+    pub const ALL: [ArmySize; 3] = [ArmySize::Small, ArmySize::Medium, ArmySize::Large];
+
+    pub fn index(self) -> usize {
+        ArmySize::ALL.iter().position(|s| *s == self).unwrap_or(1)
+    }
+}
+
+impl WinReason {
+    pub const ALL: [WinReason; 4] = [WinReason::Annihilation, WinReason::LeaderFell, WinReason::Throne, WinReason::TimeUp];
+
+    pub fn index(self) -> usize {
+        WinReason::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    }
+}
+
+/// Seferde bir cepheden ötekine taşınanlar (tek savaşta hepsi boş).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Carry {
+    /// Tarafa göre ek düz birlik (önceki cephenin zaferi).
+    pub extra: [u8; 2],
+    /// İsyana geçmiş melek komutanlar (`Kind::index` bit maskesi); artık
+    /// Lucifer'in safında başlarlar.
+    pub fallen: u16,
+    /// Önceki cephede düşen, bu cepheye yetişemeyen komutanlar.
+    pub absent: u16,
+    /// Komutan başına can kaybı (yaralar).
+    pub wounds: [u8; 14],
+}
+
+impl Carry {
+    pub fn has(mask: u16, k: Kind) -> bool {
+        mask & (1 << k.index()) != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setup {
     pub front: Front,
     pub size: ArmySize,
@@ -140,11 +176,12 @@ pub struct Setup {
     pub blood_moon: bool,
     pub leader_rule: bool,
     pub max_rounds: u32,
+    pub carry: Carry,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { front: Front::Council, size: ArmySize::Medium, seed: 1, blood_moon: true, leader_rule: true, max_rounds: 20 }
+        Setup { front: Front::Council, size: ArmySize::Medium, seed: 1, blood_moon: true, leader_rule: true, max_rounds: 20, carry: Carry::default() }
     }
 }
 
