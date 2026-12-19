@@ -1,0 +1,321 @@
+//! Kurulum menüsü (sandbox): taraf, cephe, ordu, Kızıl Ay, komutan kuralı,
+//! tohum. Arkada seçilen cephenin haritası yavaşça döner; her değişiklik
+//! önizlemeyi yeniden kurar.
+
+use bevy::prelude::*;
+use bevy::ui::RelativeCursorPosition;
+
+use crate::board::{HEAVEN_GOLD, REBEL_RED};
+use crate::hud::{font, Fonts, BONE, DIM};
+use crate::lang;
+use crate::sim::battle::{ArmySize, Front, Setup};
+use crate::sim::units::Side;
+use crate::sound::{Cue, Sfx};
+use crate::{Banner, Game, Mode, Screen};
+
+const MODES: [Mode; 4] = [Mode::Play(Side::Heaven), Mode::Play(Side::Rebel), Mode::HotSeat, Mode::Watch];
+const SIZES: [ArmySize; 3] = [ArmySize::Small, ArmySize::Medium, ArmySize::Large];
+const ROWS: usize = 9;
+
+#[derive(Resource)]
+pub struct MenuState {
+    pub setup: Setup,
+    pub mode: usize,
+    pub cursor: usize,
+}
+
+impl MenuState {
+    pub fn new(setup: Setup) -> Self {
+        MenuState { setup, mode: 0, cursor: 6 }
+    }
+}
+
+#[derive(Component)]
+pub struct MenuRoot;
+#[derive(Component)]
+pub struct MenuRow(usize);
+#[derive(Component)]
+pub struct MenuLore;
+
+fn mode_name(m: Mode) -> &'static str {
+    match m {
+        Mode::Play(Side::Heaven) => "Göksel Ordu (Michael)",
+        Mode::Play(Side::Rebel) => "İsyan (Lucifer)",
+        Mode::HotSeat => "İki oyuncu, tek ekran",
+        Mode::Watch => "İzle: yapay zekâ ile yapay zekâ",
+    }
+}
+
+fn size_name(s: ArmySize) -> &'static str {
+    match s {
+        ArmySize::Small => "Küçük",
+        ArmySize::Medium => "Orta",
+        ArmySize::Large => "Büyük",
+    }
+}
+
+fn onoff(b: bool) -> &'static str {
+    if b { "Açık" } else { "Kapalı" }
+}
+
+fn row_text(m: &MenuState, i: usize, game: &Game) -> Option<String> {
+    let s = &m.setup;
+    Some(match i {
+        0 => format!("Taraf      ‹ {} ›", mode_name(MODES[m.mode])),
+        1 => format!("Cephe      ‹ {} ›", lang::front(s.front)),
+        2 => format!("Ordu       ‹ {} ›", size_name(s.size)),
+        3 => format!("Kızıl Ay   ‹ {} ›", onoff(s.blood_moon)),
+        4 => format!("Komutan düşerse yenilgi  ‹ {} ›", onoff(s.leader_rule)),
+        5 => format!("Tohum      ‹ {} ›   R: rastgele", s.seed),
+        6 => "SAVAŞA BAŞLA".into(),
+        7 if game.started && game.battle.winner.is_none() => "Savaşa dön".into(),
+        7 => return None,
+        _ => "Çık".into(),
+    })
+}
+
+pub fn setup(mut commands: Commands, fonts: Res<Fonts>) {
+    let f = &*fonts;
+    commands
+        .spawn((
+            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+            MenuRoot,
+            GlobalZIndex(10),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    width: Val::Px(560.0),
+                    height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::Center,
+                    padding: UiRect::axes(Val::Px(48.0), Val::Px(32.0)),
+                    row_gap: Val::Px(6.0),
+                    border: UiRect::right(Val::Px(1.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.05, 0.04, 0.06, 0.92)),
+                BorderColor::all(HEAVEN_GOLD.with_alpha(0.5)),
+            ))
+            .with_children(|p| {
+                p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), TextShadow::default()));
+                p.spawn((Text::new(lang::SUBTITLE), font(&f.display, 30.0), TextColor(HEAVEN_GOLD), TextShadow::default()));
+                p.spawn((
+                    Text::new(lang::AGE),
+                    font(&f.regular, 17.0),
+                    TextColor(DIM),
+                    Node { margin: UiRect::bottom(Val::Px(22.0)), ..default() },
+                ));
+                for i in 0..ROWS {
+                    let big = i == 6;
+                    p.spawn((
+                        Node {
+                            padding: UiRect::axes(Val::Px(12.0), Val::Px(if big { 10.0 } else { 5.0 })),
+                            margin: UiRect::top(Val::Px(if big { 14.0 } else { 0.0 })),
+                            border: UiRect::left(Val::Px(3.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::NONE),
+                        BorderColor::all(Color::NONE),
+                        RelativeCursorPosition::default(),
+                        MenuRow(i),
+                    ))
+                    .with_children(|r| {
+                        r.spawn((Text::new(""), font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }), TextColor(BONE)));
+                    });
+                }
+                p.spawn((
+                    Text::new(""),
+                    font(&f.regular, 16.0),
+                    TextColor(BONE.with_alpha(0.85)),
+                    Node { margin: UiRect::top(Val::Px(22.0)), max_width: Val::Px(460.0), ..default() },
+                    MenuLore,
+                ));
+                p.spawn((
+                    Text::new("Yukarı/aşağı: seç · Sol/sağ: değiştir · Enter: onayla"),
+                    font(&f.regular, 14.0),
+                    TextColor(DIM),
+                    Node { margin: UiRect::top(Val::Px(16.0)), ..default() },
+                ));
+            });
+        });
+}
+
+fn cycle<T: Copy + PartialEq>(all: &[T], now: T, d: i32) -> T {
+    let i = all.iter().position(|x| *x == now).unwrap_or(0) as i32;
+    all[(i + d).rem_euclid(all.len() as i32) as usize]
+}
+
+pub fn input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut m: ResMut<MenuState>,
+    mut game: ResMut<Game>,
+    mut screen: ResMut<Screen>,
+    mut banner: ResMut<Banner>,
+    mut sfx: ResMut<Sfx>,
+    rows: Query<(&MenuRow, &RelativeCursorPosition)>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let visible = |i: usize, g: &Game| i != 7 || (g.started && g.battle.winner.is_none());
+    let mut d = 0;
+    let mut activate = false;
+    if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
+        let mut c = m.cursor;
+        loop {
+            c = (c + 1) % ROWS;
+            if visible(c, &game) {
+                break;
+            }
+        }
+        m.cursor = c;
+    }
+    if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
+        let mut c = m.cursor;
+        loop {
+            c = (c + ROWS - 1) % ROWS;
+            if visible(c, &game) {
+                break;
+            }
+        }
+        m.cursor = c;
+    }
+    if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::KeyD) {
+        d = 1;
+    }
+    if keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::KeyA) {
+        d = -1;
+    }
+    if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
+        activate = true;
+    }
+    if keys.just_pressed(KeyCode::Escape) && game.started && game.battle.winner.is_none() {
+        *screen = Screen::Battle;
+        return;
+    }
+    // fare: üstüne gelinen satır seçilir, tık değiştirir ya da onaylar
+    for (row, cursor) in &rows {
+        if cursor.cursor_over() && visible(row.0, &game) {
+            m.cursor = row.0;
+            if mouse.just_pressed(MouseButton::Left) {
+                if row.0 <= 5 {
+                    d = 1;
+                } else {
+                    activate = true;
+                }
+            }
+            if mouse.just_pressed(MouseButton::Right) && row.0 <= 5 {
+                d = -1;
+            }
+        }
+    }
+    let mut changed = false;
+    if keys.just_pressed(KeyCode::KeyR) {
+        m.setup.seed = (m.setup.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) % 100_000;
+        changed = true;
+    }
+    if d != 0 {
+        let cursor = m.cursor;
+        if cursor == 0 {
+            m.mode = (m.mode as i32 + d).rem_euclid(MODES.len() as i32) as usize;
+        }
+        let s = &mut m.setup;
+        match cursor {
+            0 => changed = true,
+            1 => {
+                s.front = cycle(&Front::ALL, s.front, d);
+                changed = true;
+            }
+            2 => {
+                s.size = cycle(&SIZES, s.size, d);
+                changed = true;
+            }
+            3 => {
+                s.blood_moon = !s.blood_moon;
+                changed = true;
+            }
+            4 => {
+                s.leader_rule = !s.leader_rule;
+                changed = true;
+            }
+            5 => {
+                s.seed = (s.seed as i64 + d as i64).rem_euclid(100_000) as u64;
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    if changed {
+        sfx.play(Cue::Select, 0.35, 1.0);
+        let mode = MODES[m.mode];
+        game.reset(m.setup, mode);
+    }
+    if activate {
+        match m.cursor {
+            6 => {
+                let mode = MODES[m.mode];
+                game.reset(m.setup, mode);
+                game.started = true;
+                *screen = Screen::Battle;
+                banner.show(lang::front(m.setup.front).to_uppercase(), lang::front_lore(m.setup.front), HEAVEN_GOLD, 4.0);
+                sfx.play(Cue::Turn, 0.7, 1.0);
+            }
+            7 => *screen = Screen::Battle,
+            8 => {
+                exit.write(AppExit::Success);
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn show(
+    m: Res<MenuState>,
+    game: Res<Game>,
+    screen: Res<Screen>,
+    mut root: Query<&mut Visibility, With<MenuRoot>>,
+    mut rows: Query<(&MenuRow, &Children, &mut BackgroundColor, &mut BorderColor, &mut Node)>,
+    mut texts: Query<(&mut Text, &mut TextColor), Without<MenuLore>>,
+    mut lore: Query<&mut Text, With<MenuLore>>,
+) {
+    let on = *screen == Screen::Menu;
+    for mut v in &mut root {
+        let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+        if *v != want {
+            *v = want;
+        }
+    }
+    if !on {
+        return;
+    }
+    for (row, children, mut bg, mut border, mut node) in &mut rows {
+        let text = row_text(&m, row.0, &game);
+        let want_display = if text.is_some() { Display::Flex } else { Display::None };
+        if node.display != want_display {
+            node.display = want_display;
+        }
+        let sel = row.0 == m.cursor;
+        bg.0 = if sel { HEAVEN_GOLD.with_alpha(0.16) } else { Color::NONE };
+        *border = BorderColor::all(if sel { HEAVEN_GOLD } else { Color::NONE });
+        for c in children.iter() {
+            if let Ok((mut t, mut col)) = texts.get_mut(c) {
+                let s = text.clone().unwrap_or_default();
+                if t.0 != s {
+                    t.0 = s;
+                }
+                col.0 = match row.0 {
+                    6 => HEAVEN_GOLD,
+                    8 => DIM,
+                    0 if m.mode == 1 => REBEL_RED,
+                    _ => BONE,
+                };
+            }
+        }
+    }
+    for mut t in &mut lore {
+        let s = lang::front_lore(m.setup.front).to_string();
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
+}

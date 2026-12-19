@@ -1,0 +1,31 @@
+[package]
+name = "eternal-war"
+version = "0.1.0"
+edition = "2024"
+authors = ["Alihan Karakuş"]
+description = "The Beging One: Eternal War — Yeni Yaratılış'ın birinci çağ isyanı, PS2 görünümlü altıgen sıra tabanlı strateji"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+bevy = { version = "0.20", default-features = false, features = [
+    "3d",
+    "ui",
+    "audio",
+    "wav",
+    "png",
+    "tonemapping_luts",
+    "dfg_lut",
+] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
