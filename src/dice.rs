@@ -142,6 +142,7 @@ pub fn run(
     mut dice: Query<(Entity, &DieView, &mut Transform), Without<MainCamera>>,
     views: Query<(Entity, &UnitView)>,
     mut sfx: ResMut<Sfx>,
+    mut fx: ResMut<crate::fx::FxQueue>,
 ) {
     if !show.active() {
         return;
@@ -175,6 +176,9 @@ pub fn run(
                 && let Some((e, _)) = views.iter().find(|(_, v)| v.id == victim)
             {
                 commands.entity(e).insert(Shake(0.35));
+            }
+            if damage > 0 {
+                fx.push(crate::fx::Fx::Hit { unit: victim, amount: damage });
             }
             let _ = killed;
         }

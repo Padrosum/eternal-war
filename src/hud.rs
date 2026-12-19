@@ -370,7 +370,7 @@ pub fn update(
         TextQ<LogText>,
     )>,
     mut card_box: Query<&mut Visibility, (With<CardBox>, Without<HudRoot>)>,
-    mut portrait: Query<(&mut ImageNode, &mut Visibility), (With<CardPortrait>, Without<CardBox>, Without<HudRoot>)>,
+    mut portrait: Query<(&mut ImageNode, &mut Node), (With<CardPortrait>, Without<CardBox>, Without<HudRoot>)>,
     mut end_btn: Query<(&mut Visibility, &RelativeCursorPosition), (With<EndTurnButton>, Without<HudRoot>, Without<CardBox>, Without<CardPortrait>)>,
 ) {
     let on = *screen == Screen::Battle;
@@ -430,8 +430,11 @@ pub fn update(
     for mut v in &mut card_box {
         show(&mut v, show_card);
     }
-    for (mut img, mut v) in &mut portrait {
-        show(&mut v, face.is_some());
+    for (mut img, mut node) in &mut portrait {
+        let d = if face.is_some() { Display::Flex } else { Display::None };
+        if node.display != d {
+            node.display = d;
+        }
         if let Some(k) = face {
             let h = art.portrait(k);
             if img.image != h {
@@ -505,7 +508,8 @@ pub fn banner(
         }
         c.0 = bc.with_alpha(fade);
     }
-    let sub = if b.winner.is_some() { format!("{bs}\nEnter: menü") } else { bs };
+    let next = if game.campaign.is_some() { "Enter: sefer" } else { "Enter: menü" };
+    let sub = if b.winner.is_some() { format!("{bs}\n{next}") } else { bs };
     for (mut t, mut c) in banner_q.p1().iter_mut() {
         if t.0 != sub {
             t.0 = sub.clone();

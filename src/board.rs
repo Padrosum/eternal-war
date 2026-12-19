@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::dice::DiceShow;
+use crate::fx::{Fx, FxQueue};
 use crate::lang;
 use crate::ps2::{camera_bundle, Canvas, Ps2Fx};
 use crate::sim::ai::{self, Action};
@@ -279,7 +280,7 @@ pub fn camera_control(
     mut cam: Query<&mut Transform, With<MainCamera>>,
 ) {
     let dt = time.delta_secs();
-    if *screen == Screen::Menu {
+    if *screen != Screen::Battle {
         rig.yaw += dt * 0.06;
     } else {
         let mut pan = Vec2::ZERO;
@@ -377,16 +378,19 @@ fn do_action(
     dice: &mut DiceShow,
     last: &mut LastCombat,
     sfx: &mut Sfx,
+    fx: &mut FxQueue,
 ) {
     match action {
         Action::Move { unit, to } => {
             if let Some(path) = game.battle.move_unit(unit, to) {
+                game.actions.push(action);
                 start_walk(commands, views, unit, &path);
                 sfx.play(Cue::Step, 0.5, 1.0);
             }
         }
         Action::Attack { unit, target } => {
             if let Some(c) = game.battle.attack(unit, target) {
+                game.actions.push(action);
                 let a = game.battle.units.iter().find(|u| u.id == c.attacker).map(|u| u.side).unwrap_or(Side::Heaven);
                 let d = game.battle.units.iter().find(|u| u.id == c.defender).map(|u| u.side).unwrap_or(Side::Rebel);
                 let line = format!(
@@ -397,6 +401,12 @@ fn do_action(
                     c.counter.as_ref().map(|k| format!(", karşılık {}", k.damage)).unwrap_or_default()
                 );
                 game.push_log(line);
+                if c.ranged {
+                    let pos = |id: u32| game.battle.units.iter().find(|u| u.id == id).map(|u| hex_pos(u.hex) + Vec3::Y * 0.8);
+                    if let (Some(from), Some(to)) = (pos(c.attacker), pos(c.defender)) {
+                        fx.push(Fx::Bolt { from, to, side: a });
+                    }
+                }
                 dice.start(c.clone(), a, d);
                 if game.control(a) == Control::Ai {
                     dice.speed = 1.6;
@@ -407,6 +417,8 @@ fn do_action(
         Action::EndTurn => {
             game.selected = None;
             game.battle.end_turn();
+            game.actions.push(action);
+            crate::store::write(game);
         }
     }
 }
@@ -426,19 +438,27 @@ pub fn input(
     mut dice: ResMut<DiceShow>,
     mut last: ResMut<LastCombat>,
     mut sfx: ResMut<Sfx>,
+    mut fx: ResMut<FxQueue>,
     end_button: Query<&bevy::ui::RelativeCursorPosition, With<crate::hud::EndTurnButton>>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
         if game.selected.is_some() {
             game.selected = None;
         } else {
+            crate::store::write(&game);
             *screen = Screen::Menu;
         }
         return;
     }
     if game.battle.winner.is_some() {
         if keys.just_pressed(KeyCode::Enter) {
-            *screen = Screen::Menu;
+            // seferde sefer ekranına, tek savaşta menüye
+            if game.campaign.is_some() {
+                crate::sefer::prepare(&mut game);
+                *screen = Screen::Campaign;
+            } else {
+                *screen = Screen::Menu;
+            }
         }
         return;
     }
@@ -450,7 +470,7 @@ pub fn input(
     }
     let over_button = end_button.iter().any(|r| r.cursor_over());
     if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) || (over_button && mouse.just_pressed(MouseButton::Left)) {
-        do_action(Action::EndTurn, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx);
+        do_action(Action::EndTurn, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
         return;
     }
     if mouse.just_pressed(MouseButton::Right) {
@@ -479,12 +499,12 @@ pub fn input(
             && s != side
             && game.battle.can_attack(sel, target)
         {
-            do_action(Action::Attack { unit: sel, target }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx);
+            do_action(Action::Attack { unit: sel, target }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
             game.selected = None;
             return;
         }
         if at.is_none() && game.battle.reachable(sel).contains_key(&h) {
-            do_action(Action::Move { unit: sel, to: h }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx);
+            do_action(Action::Move { unit: sel, to: h }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
             // saldıracak kimse yoksa seçim kalkar
             if game.battle.targets(sel).is_empty() {
                 game.selected = None;
@@ -510,6 +530,7 @@ pub fn ai_drive(
     mut dice: ResMut<DiceShow>,
     mut last: ResMut<LastCombat>,
     mut sfx: ResMut<Sfx>,
+    mut fx: ResMut<FxQueue>,
     shot: Res<crate::Shot>,
 ) {
     if !game.started || game.battle.winner.is_some() || game.control(game.battle.active) != Control::Ai || busy(&dice, &walkers) {
@@ -527,12 +548,12 @@ pub fn ai_drive(
         Action::EndTurn => 0.8,
         _ => if shot.active() { 0.05 } else { 0.15 },
     };
-    do_action(action, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx);
+    do_action(action, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
 }
 
 /// Kurallardaki olayları günlüğe, sese ve duyuruya çevirir. Zar dönerken
 /// bekler: ölüm haberi zar düşmeden gelmesin.
-pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResMut<Banner>, mut sfx: ResMut<Sfx>) {
+pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResMut<Banner>, mut sfx: ResMut<Sfx>, mut fx: ResMut<FxQueue>) {
     if dice.active() || game.battle.events.is_empty() {
         return;
     }
@@ -559,6 +580,7 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
                 let name = game.unit_name(*unit);
                 banner.show(format!("{} SAF DEĞİŞTİRDİ", name.to_uppercase()), "Şüphe galip geldi.", REBEL_RED, 3.0);
                 sfx.play(Cue::Defect, 0.8, 1.0);
+                fx.push(Fx::Defect { unit: *unit });
             }
             Event::Victory { side, reason } => {
                 banner.show(format!("{} KAZANDI", lang::side(*side).to_uppercase()), lang::reason(*reason), side_color(*side), 9999.0);
@@ -623,6 +645,7 @@ pub fn sync_units(
     mut models: Query<&mut Transform, (Without<UnitView>, Without<Ring>)>,
     mut rings: Query<&mut MeshMaterial3d<StandardMaterial>, With<Ring>>,
     mut sfx: ResMut<Sfx>,
+    mut fx: ResMut<FxQueue>,
 ) {
     let dt = time.delta_secs();
     let t_now = time.elapsed_secs();
@@ -632,6 +655,9 @@ pub fn sync_units(
         if !alive {
             if dice.active() {
                 continue;
+            }
+            if v.dying.is_none() {
+                fx.push(Fx::Death { at: t.translation, side: v.side });
             }
             let k = v.dying.get_or_insert_with(|| {
                 sfx.play(Cue::Death, 0.7, 1.0);
@@ -650,8 +676,25 @@ pub fn sync_units(
         let u = unit.expect("birlik");
         if walking.is_none() {
             let goal = hex_pos(u.hex);
-            if (t.translation.xz() - goal.xz()).length() > 0.02 {
-                t.translation = goal;
+            // saldırı hamlesi: vuran hedefe doğru atılıp geri çekilir (menzilli
+            // olan hafifçe geri teper); zarlar havadayken
+            let mut lunge = Vec3::ZERO;
+            if let Some(c) = dice.combat() {
+                let striker = if dice.stage == 0 { c.attacker } else { c.defender };
+                let victim = if dice.stage == 0 { c.defender } else { c.attacker };
+                if striker == v.id
+                    && let Some(o) = game.battle.units.iter().find(|x| x.id == victim)
+                {
+                    let dir = (hex_pos(o.hex) - goal).normalize_or_zero();
+                    let k = (dice.t / 0.5).clamp(0.0, 1.0);
+                    let reach = if c.ranged { -0.12 } else { 0.48 };
+                    lunge = dir * reach * (k * PI).sin();
+                }
+            }
+            let want = goal + lunge;
+            if (t.translation.xz() - want.xz()).length() > 0.005 {
+                t.translation.x = want.x;
+                t.translation.z = want.z;
             }
             // nefes: hafif aşağı yukarı
             t.translation.y = (t_now * 1.6 + v.phase).sin() * 0.03 + 0.03;

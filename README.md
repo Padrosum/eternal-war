@@ -1,4 +1,4 @@
-# The Beging One: Eternal War
+# The Being One: Eternal War
 
 Yeni Yaratılış'ın birinci çağı: göklerde Michael'ın ordusu ile Lucifer'ın isyanı,
 cephe cephe. Üstten açılı 2.5D kamera, altıgen tahta, sıra tabanlı savaş ve
@@ -25,6 +25,36 @@ başsız üretilir.
 - **Zafer:** karşı orduyu yok et, komutanı düşür (kapatılabilir) ya da mecliste
   isyan olarak tahtı üç tur tut. 20 tur dolunca meydanda güçlü olan kazanır.
 
+## Birinci Çağ seferi
+
+Menüde **SEFERE BAŞLA**: dört cephe sırayla (Meclis, Bahçe, Kan Gölleri, Gölge
+Kıyısı). Cepheler birbirine bağlıdır:
+
+- Kazanan taraf sonraki cepheye **+2 birlikle** girer.
+- Düşen komutan bir cephe **yetişemez**; Michael ve Lucifer düşse de döner ama
+  yaralı gelir. Yaralı komutan eksik canla gelir (cepheler arası 2 can iyileşir).
+- İsyana geçen melek (Azazel, Semyaza) **bir daha dönmez**; sonraki her cephede
+  Lucifer'in safındadır.
+
+Dört cepheden sonra üç son: Göksel Ordu üç ve üstü kazanırsa **Düşüş**, ikiye
+iki **Sonsuz Savaş**, isyan üç ve üstü kazanırsa **Gökler Bölündü**.
+
+## Kayıt
+
+Oyun her tur sonunda, menüye dönerken ve her cephe bitince kendini kaydeder;
+menüde **Kaldığın yerden sürdür** kaldığın yere döner. Kayıt, savaşın kurulumu
+ve oynanan hamlelerdir: kurallar deterministik olduğundan aynı zarlarla aynı
+savaş yeniden kurulur. Dosya `~/.local/share/eternal-war/kayit.txt`
+(Windows'ta `%APPDATA%\eternal-war\kayit.txt`); tek yuva, yeni oyun eskisinin
+üstüne yazılır. `EW_NOSAVE=1` kaydı kapatır.
+
+## Atmosfer
+
+Vuran birlik hedefe atılıp geri çekilir, menzilliler ışık ya da ateş topu
+fırlatır. Darbe alan melekten tüy ve altın kıvılcım, iblisten kor ve kan saçılır;
+ölen meleğin tüyleri salınarak yağar, iblis kor ve küle döner. Saf değiştiren
+meleğin halesi altın kırıklara ayrılır. Kızıl Ay doğunca gökten kan yağar.
+
 ## Tuşlar
 
 Sol tık seç / yürü / saldır, sağ tık bırak, Tab sıradaki birlik, Boşluk turu
@@ -42,7 +72,7 @@ cargo test --release denge -- --ignored --nocapture   # cephe denge tablosu
 
 Ortam değişkenleri: `EW_MUTE=1` sessiz, `EW_SHOT=dosya.png` kendi kendine oynar ve
 çekim alır (`EW_SHOT_TIME`, `EW_SHOT_SCREEN=menu`, `EW_FRONT=0..3`, `EW_SEED`),
-`EW_TRACE=1` yapay zekâ eylemlerini yazar.
+`EW_TRACE=1` yapay zekâ eylemlerini yazar. Çekim için `EW_SHOT_SCREEN=sefer EW_SHOT_FRONTS=2` (yapay zekâyla oynanmış sefer), `EW_SHOT_MOON=1` (Kızıl Ay), `EW_SHOT_CARD=1` (birlik fişi).
 
 ## Destek
 

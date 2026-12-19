@@ -9,13 +9,14 @@ use crate::board::HEAVEN_GOLD;
 use crate::hud::{bg, font, hint_rows, Art, Fonts, BONE, DIM};
 use crate::lang;
 use crate::sim::battle::{ArmySize, Front, Setup};
+use crate::sim::campaign::Campaign;
 use crate::sim::units::Side;
 use crate::sound::{Cue, Sfx};
 use crate::{Banner, Game, Mode, Screen};
 
 const MODES: [Mode; 4] = [Mode::Play(Side::Heaven), Mode::Play(Side::Rebel), Mode::HotSeat, Mode::Watch];
 const SIZES: [ArmySize; 3] = [ArmySize::Small, ArmySize::Medium, ArmySize::Large];
-const ROWS: usize = 10;
+const ROWS: usize = 11;
 /// Geliştiriciye destek: menüde "Bir kahve ısmarla" satırı ve B tuşu açar.
 pub const DONATE_URL: &str = "https://buymeacoffee.com/padrosum";
 
@@ -64,7 +65,7 @@ fn onoff(b: bool) -> &'static str {
     if b { "Açık" } else { "Kapalı" }
 }
 
-fn row_text(m: &MenuState, i: usize, game: &Game) -> Option<String> {
+fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
     let s = &m.setup;
     Some(match i {
         0 => format!("Taraf‹ {} ›", mode_name(MODES[m.mode])),
@@ -73,10 +74,11 @@ fn row_text(m: &MenuState, i: usize, game: &Game) -> Option<String> {
         3 => format!("Kızıl Ay‹ {} ›", onoff(s.blood_moon)),
         4 => format!("Komutan kuralı‹ {} ›  düşerse yenilgi", onoff(s.leader_rule)),
         5 => format!("Tohum‹ {} ›  R: rastgele", s.seed),
-        6 => "SAVAŞA BAŞLA".into(),
-        7 if game.started && game.battle.winner.is_none() => "Savaşa dön".into(),
-        7 => return None,
-        8 => "Bir kahve ısmarla‹buymeacoffee.com/padrosum".into(),
+        6 => "TEK SAVAŞ".into(),
+        7 => "SEFERE BAŞLA‹Birinci Çağ, dört cephe".into(),
+        8 if crate::store::exists() => "Kaldığın yerden sürdür".into(),
+        8 => return None,
+        9 => "Bir kahve ısmarla‹buymeacoffee.com/padrosum".into(),
         _ => "Çık".into(),
     })
 }
@@ -112,11 +114,11 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                     Node { margin: UiRect::bottom(Val::Px(22.0)), ..default() },
                 ));
                 for i in 0..ROWS {
-                    let big = i == 6;
+                    let big = i == 6 || i == 7;
                     p.spawn((
                         Node {
                             padding: UiRect::axes(Val::Px(12.0), Val::Px(if big { 10.0 } else { 5.0 })),
-                            margin: UiRect::top(Val::Px(if big { 14.0 } else { 0.0 })),
+                            margin: UiRect::top(Val::Px(if i == 6 { 14.0 } else { 0.0 })),
                             border: UiRect::left(Val::Px(3.0)),
                             ..default()
                         },
@@ -136,10 +138,10 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                         ));
                         r.spawn((
                             Text::new(""),
-                            font(if i == 8 { &f.regular } else { &f.bold }, if i == 8 { 15.0 } else { 18.0 }),
+                            font(if i >= 7 { &f.regular } else { &f.bold }, if i >= 7 { 15.0 } else { 18.0 }),
                             TextColor(BONE),
                             TextLayout { linebreak: LineBreak::NoWrap, ..default() },
-                            Node { margin: UiRect::left(Val::Px(if i == 8 { 14.0 } else { 0.0 })), ..default() },
+                            Node { margin: UiRect::left(Val::Px(if i >= 7 { 14.0 } else { 0.0 })), ..default() },
                             MenuValue,
                         ));
                     });
@@ -187,7 +189,7 @@ pub fn input(
     rows: Query<(&MenuRow, &RelativeCursorPosition)>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let visible = |i: usize, g: &Game| i != 7 || (g.started && g.battle.winner.is_none());
+    let visible = |i: usize, _g: &Game| i != 8 || crate::store::exists();
     let mut d = 0;
     let mut activate = false;
     if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
@@ -219,9 +221,15 @@ pub fn input(
     if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
         activate = true;
     }
-    if keys.just_pressed(KeyCode::Escape) && game.started && game.battle.winner.is_none() {
-        *screen = Screen::Battle;
-        return;
+    if keys.just_pressed(KeyCode::Escape) {
+        if game.started && game.battle.winner.is_none() {
+            *screen = Screen::Battle;
+            return;
+        }
+        if game.campaign.is_some() && !game.started {
+            *screen = Screen::Campaign;
+            return;
+        }
     }
     // fare: üstüne gelinen satır seçilir, tık değiştirir ya da onaylar
     for (row, cursor) in &rows {
@@ -293,12 +301,33 @@ pub fn input(
                 banner.show(lang::front(m.setup.front).to_uppercase(), lang::front_lore(m.setup.front), HEAVEN_GOLD, 4.0);
                 sfx.play(Cue::Turn, 0.7, 1.0);
             }
-            7 => *screen = Screen::Battle,
-            8 => {
+            7 => {
+                let mode = MODES[m.mode];
+                let base = m.setup;
+                game.reset(base, mode);
+                game.base = base;
+                game.campaign = Some(Campaign::new(base.seed));
+                crate::sefer::prepare(&mut game);
+                crate::store::write(&game);
+                *screen = Screen::Campaign;
+                sfx.play(Cue::Turn, 0.7, 1.0);
+            }
+            8 => match crate::store::load(&mut game) {
+                Some(true) => {
+                    *screen = Screen::Battle;
+                    banner.show("KALDIĞIN YERDEN", lang::front(game.battle.setup.front), HEAVEN_GOLD, 2.5);
+                }
+                Some(false) => *screen = Screen::Campaign,
+                None => {
+                    warn!("kayıt okunamadı");
+                    crate::store::clear();
+                }
+            },
+            9 => {
                 open_url(DONATE_URL);
                 sfx.play(Cue::Select, 0.5, 1.0);
             }
-            9 => {
+            10 => {
                 exit.write(AppExit::Success);
             }
             _ => {}
@@ -338,7 +367,7 @@ pub fn show(
             if let Ok((mut t, mut col, is_value)) = texts.get_mut(c) {
                 let full = text.clone().unwrap_or_default();
                 let (k, v) = match full.find('‹') {
-                    Some(i) => (full[..i].to_string(), full[i..].trim_start_matches(|c| c == '‹' && row.0 == 8).to_string()),
+                    Some(i) => (full[..i].to_string(), full[i..].trim_start_matches(|c| c == '‹' && row.0 >= 7).to_string()),
                     None => (full.clone(), String::new()),
                 };
                 let s = if is_value { v } else { k };
@@ -347,10 +376,10 @@ pub fn show(
                 }
                 col.0 = match row.0 {
                     0..6 if !is_value => DIM,
-                    6 => HEAVEN_GOLD,
-                    8 if is_value => DIM,
-                    8 => HEAVEN_GOLD,
-                    9 => DIM,
+                    6 | 7 if !is_value => HEAVEN_GOLD,
+                    7 | 9 if is_value => DIM,
+                    9 => HEAVEN_GOLD,
+                    10 => DIM,
                     0 if m.mode == 1 => crate::board::side_text(crate::sim::units::Side::Rebel),
                     _ => BONE,
                 };

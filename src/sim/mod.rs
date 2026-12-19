@@ -3,7 +3,9 @@
 
 pub mod ai;
 pub mod battle;
+pub mod campaign;
 pub mod front;
 pub mod hex;
 pub mod rng;
+pub mod save;
 pub mod units;
