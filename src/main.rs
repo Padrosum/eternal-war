@@ -228,6 +228,7 @@ fn main() {
                     dice::run,
                     hud::update,
                     hud::banner,
+                    hud::verdict,
                     hud::labels,
                     menu::show,
                     sound::play,

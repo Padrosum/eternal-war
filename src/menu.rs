@@ -5,8 +5,8 @@
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
-use crate::board::{HEAVEN_GOLD, REBEL_RED};
-use crate::hud::{font, Fonts, BONE, DIM};
+use crate::board::HEAVEN_GOLD;
+use crate::hud::{bg, font, hint_rows, Art, Fonts, BONE, DIM};
 use crate::lang;
 use crate::sim::battle::{ArmySize, Front, Setup};
 use crate::sim::units::Side;
@@ -35,6 +35,10 @@ pub struct MenuRoot;
 #[derive(Component)]
 pub struct MenuRow(usize);
 #[derive(Component)]
+pub struct MenuKey;
+#[derive(Component)]
+pub struct MenuValue;
+#[derive(Component)]
 pub struct MenuLore;
 
 fn mode_name(m: Mode) -> &'static str {
@@ -61,12 +65,12 @@ fn onoff(b: bool) -> &'static str {
 fn row_text(m: &MenuState, i: usize, game: &Game) -> Option<String> {
     let s = &m.setup;
     Some(match i {
-        0 => format!("Taraf      ‹ {} ›", mode_name(MODES[m.mode])),
-        1 => format!("Cephe      ‹ {} ›", lang::front(s.front)),
-        2 => format!("Ordu       ‹ {} ›", size_name(s.size)),
-        3 => format!("Kızıl Ay   ‹ {} ›", onoff(s.blood_moon)),
-        4 => format!("Komutan düşerse yenilgi  ‹ {} ›", onoff(s.leader_rule)),
-        5 => format!("Tohum      ‹ {} ›   R: rastgele", s.seed),
+        0 => format!("Taraf‹ {} ›", mode_name(MODES[m.mode])),
+        1 => format!("Cephe‹ {} ›", lang::front(s.front)),
+        2 => format!("Ordu‹ {} ›", size_name(s.size)),
+        3 => format!("Kızıl Ay‹ {} ›", onoff(s.blood_moon)),
+        4 => format!("Komutan kuralı‹ {} ›  düşerse yenilgi", onoff(s.leader_rule)),
+        5 => format!("Tohum‹ {} ›  R: rastgele", s.seed),
         6 => "SAVAŞA BAŞLA".into(),
         7 if game.started && game.battle.winner.is_none() => "Savaşa dön".into(),
         7 => return None,
@@ -74,7 +78,7 @@ fn row_text(m: &MenuState, i: usize, game: &Game) -> Option<String> {
     })
 }
 
-pub fn setup(mut commands: Commands, fonts: Res<Fonts>) {
+pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
     let f = &*fonts;
     commands
         .spawn((
@@ -91,15 +95,13 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                     justify_content: JustifyContent::Center,
                     padding: UiRect::axes(Val::Px(48.0), Val::Px(32.0)),
                     row_gap: Val::Px(6.0),
-                    border: UiRect::right(Val::Px(1.0)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.05, 0.04, 0.06, 0.92)),
-                BorderColor::all(HEAVEN_GOLD.with_alpha(0.5)),
             ))
             .with_children(|p| {
-                p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), TextShadow::default()));
-                p.spawn((Text::new(lang::SUBTITLE), font(&f.display, 30.0), TextColor(HEAVEN_GOLD), TextShadow::default()));
+                p.spawn(bg(&art.card, 14.0));
+                p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), crate::hud::shadow()));
+                p.spawn((Text::new(lang::SUBTITLE), font(&f.display, 30.0), TextColor(HEAVEN_GOLD), crate::hud::shadow()));
                 p.spawn((
                     Text::new(lang::AGE),
                     font(&f.regular, 17.0),
@@ -121,7 +123,14 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                         MenuRow(i),
                     ))
                     .with_children(|r| {
-                        r.spawn((Text::new(""), font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }), TextColor(BONE)));
+                        r.spawn((
+                            Text::new(""),
+                            font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }),
+                            TextColor(BONE),
+                            Node { min_width: if i < 6 { Val::Px(150.0) } else { Val::Auto }, ..default() },
+                            MenuKey,
+                        ));
+                        r.spawn((Text::new(""), font(&f.bold, 18.0), TextColor(BONE), MenuValue));
                     });
                 }
                 p.spawn((
@@ -131,12 +140,9 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                     Node { margin: UiRect::top(Val::Px(22.0)), max_width: Val::Px(460.0), ..default() },
                     MenuLore,
                 ));
-                p.spawn((
-                    Text::new("Yukarı/aşağı: seç · Sol/sağ: değiştir · Enter: onayla"),
-                    font(&f.regular, 14.0),
-                    TextColor(DIM),
-                    Node { margin: UiRect::top(Val::Px(16.0)), ..default() },
-                ));
+                p.spawn(Node { margin: UiRect::top(Val::Px(18.0)), ..default() }).with_children(|h| {
+                    hint_rows(h, &art, f, &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla")]], AlignItems::Start);
+                });
             });
         });
 }
@@ -275,7 +281,7 @@ pub fn show(
     screen: Res<Screen>,
     mut root: Query<&mut Visibility, With<MenuRoot>>,
     mut rows: Query<(&MenuRow, &Children, &mut BackgroundColor, &mut BorderColor, &mut Node)>,
-    mut texts: Query<(&mut Text, &mut TextColor), Without<MenuLore>>,
+    mut texts: Query<(&mut Text, &mut TextColor, Has<MenuValue>), (Without<MenuLore>, Or<(With<MenuKey>, With<MenuValue>)>)>,
     mut lore: Query<&mut Text, With<MenuLore>>,
 ) {
     let on = *screen == Screen::Menu;
@@ -295,18 +301,24 @@ pub fn show(
             node.display = want_display;
         }
         let sel = row.0 == m.cursor;
-        bg.0 = if sel { HEAVEN_GOLD.with_alpha(0.16) } else { Color::NONE };
+        bg.0 = if sel { Color::srgba(0.0, 0.0, 0.0, 0.35) } else { Color::NONE };
         *border = BorderColor::all(if sel { HEAVEN_GOLD } else { Color::NONE });
         for c in children.iter() {
-            if let Ok((mut t, mut col)) = texts.get_mut(c) {
-                let s = text.clone().unwrap_or_default();
+            if let Ok((mut t, mut col, is_value)) = texts.get_mut(c) {
+                let full = text.clone().unwrap_or_default();
+                let (k, v) = match full.find('‹') {
+                    Some(i) => (full[..i].to_string(), full[i..].to_string()),
+                    None => (full.clone(), String::new()),
+                };
+                let s = if is_value { v } else { k };
                 if t.0 != s {
                     t.0 = s;
                 }
                 col.0 = match row.0 {
+                    0..6 if !is_value => DIM,
                     6 => HEAVEN_GOLD,
                     8 => DIM,
-                    0 if m.mode == 1 => REBEL_RED,
+                    0 if m.mode == 1 => crate::board::side_text(crate::sim::units::Side::Rebel),
                     _ => BONE,
                 };
             }
