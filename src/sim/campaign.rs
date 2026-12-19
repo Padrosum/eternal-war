@@ -1,102 +1,435 @@
-//! Birinci Çağ seferi: dört cephe sırayla oynanır; her cephenin sonucu
-//! sonrakine taşınır. Kazanan sonraki cephede iki ek birlikle başlar, düşen
-//! komutan bir cephe yetişemez, yaralı komutan eksik canla gelir (cepheler
-//! arası 2 can iyileşir), isyana geçen melek bir daha dönmez.
+//! Birinci Çağ seferi, harita üzerinde. Her seferin göklerin haritası
+//! tohumdan baştan üretilir: 8–10 bölge, kıyıları bulut boşluğuna açılan
+//! düzensiz kıtalar, bölgeler arası sınırlar. Batıda Göksel Taht (Göksel
+//! Ordu'nun başkenti), doğuda Kara Taç (Lucifer'in). Bölgeler başlangıçta
+//! hangi başkente daha yakınsa onundur.
 //!
-//! Son: Göksel Ordu üç cephe ve üstü kazanırsa "Düşüş" (Lucifer sürülür),
-//! ikide ikide "Sonsuz Savaş", isyan üç ve üstü kazanırsa "Gökler Bölündü".
+//! Her adımda bir taraf saldırır (İsyan başlar, sonra sırayla): kendi
+//! toprağına komşu bir düşman bölgesini seçer, savaş o bölgenin cephesinde
+//! (arazisinde) oynanır, saldıran kazanırsa bölgeyi alır. Önceki savaştan
+//! taşınanlar: kazanana +2 birlik, düşen komutan bir savaş yok, yaralar,
+//! isyana geçen melek kalıcı olarak Lucifer'in safında.
+//!
+//! Son: başkent düşerse hemen ("Düşüş" ya da "Gökler Bölündü"); yoksa
+//! `MAX_STEPS` savaştan sonra toprak farkına göre (±2 ve üstü kazanır, yoksa
+//! "Sonsuz Savaş").
+
+use std::collections::VecDeque;
 
 use super::battle::{Battle, Carry, Front, Setup, WinReason};
+use super::rng::Pcg32;
 use super::units::{Kind, Side};
 
 /// Cepheler arası iyileşme.
 pub const REST_HEAL: u8 = 2;
-/// Kazananın sonraki cephedeki ek düz birliği.
+/// Kazananın sonraki savaştaki ek düz birliği.
 pub const MOMENTUM: u8 = 2;
-/// Düşen önder (Michael, Lucifer) sonraki cepheye bu kadar yaralı gelir.
+/// Düşen önder (Michael, Lucifer) sonraki savaşa bu kadar yaralı gelir.
 pub const LEADER_FALL_WOUND: u8 = 3;
+/// Başkent düşmezse sefer bu kadar savaşta biter.
+pub const MAX_STEPS: usize = 10;
+/// Harita ızgarası (bölge hücreleri; arayüz bunu boyar).
+pub const GRID_W: usize = 320;
+pub const GRID_H: usize = 200;
+/// Bulut boşluğu (bölge yok).
+pub const SKY: u8 = 255;
+
+const NAMES: [&str; 18] = [
+    "Altın Eşik",
+    "Sessiz Koro",
+    "Yedinci Kat",
+    "Işık Pınarı",
+    "Kül Ovası",
+    "Kızıl Geçit",
+    "Yıldız Tarlası",
+    "Mühür Kapısı",
+    "Kanat Yuvası",
+    "Dokuzuncu Halka",
+    "Sis Burnu",
+    "Kemik Köprü",
+    "Ateş Bahçesi",
+    "Ay Göleti",
+    "Taht Basamağı",
+    "Yankı Vadisi",
+    "Cam Deniz",
+    "Son Nöbet",
+];
+pub const HEAVEN_CAPITAL: &str = "Göksel Taht";
+pub const REBEL_CAPITAL: &str = "Kara Taç";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub name: &'static str,
+    /// Haritadaki yer, 0..1.
+    pub pos: (f32, f32),
+    pub front: Front,
+    pub owner: Side,
+    pub capital: Option<Side>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldMap {
+    pub regions: Vec<Region>,
+    /// Sınır komşulukları (i < j).
+    pub links: Vec<(usize, usize)>,
+    /// `GRID_W × GRID_H` hücre: bölge numarası ya da `SKY`.
+    pub cells: Vec<u8>,
+}
+
+/// Tohumdan değer gürültüsü (kıyı çizgileri için).
+struct Noise {
+    w: usize,
+    h: usize,
+    v: Vec<f32>,
+}
+
+impl Noise {
+    fn new(rng: &mut Pcg32, w: usize, h: usize) -> Noise {
+        Noise { w, h, v: (0..w * h).map(|_| rng.below(1000) as f32 / 1000.0).collect() }
+    }
+    fn at(&self, x: f32, y: f32) -> f32 {
+        let fx = x * (self.w - 1) as f32;
+        let fy = y * (self.h - 1) as f32;
+        let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+        let s = |t: f32| t * t * (3.0 - 2.0 * t);
+        let (tx, ty) = (s(tx), s(ty));
+        let g = |x: usize, y: usize| self.v[y * self.w + x];
+        let a = g(x0, y0) + (g(x1, y0) - g(x0, y0)) * tx;
+        let b = g(x0, y1) + (g(x1, y1) - g(x0, y1)) * tx;
+        a + (b - a) * ty
+    }
+}
+
+impl WorldMap {
+    pub fn generate(seed: u64) -> WorldMap {
+        let mut rng = Pcg32::new(seed ^ 0x5eed_5eed);
+        let n = 8 + rng.below(3) as usize;
+        // yerler: en az aralıkla rastgele; başkentler batı ve doğu ucunda
+        let mut sites: Vec<(f32, f32)> = vec![(0.07 + rng.below(40) as f32 / 1000.0, 0.3 + rng.below(400) as f32 / 1000.0)];
+        sites.push((0.93 - rng.below(40) as f32 / 1000.0, 0.3 + rng.below(400) as f32 / 1000.0));
+        let mut tries = 0;
+        while sites.len() < n && tries < 4000 {
+            tries += 1;
+            let p = (0.12 + rng.below(760) as f32 / 1000.0, 0.1 + rng.below(800) as f32 / 1000.0);
+            let min = if tries < 2500 { 0.19 } else { 0.13 };
+            if sites.iter().all(|s| ((s.0 - p.0) * 1.6).hypot(s.1 - p.1) > min) {
+                sites.push(p);
+            }
+        }
+        let n = sites.len();
+        let noise = Noise::new(&mut rng, 9, 6);
+        let fine = Noise::new(&mut rng, 26, 17);
+        // kara eşiği: bağlı bir harita çıkana dek gevşetilir
+        let mut reach = 0.13;
+        loop {
+            let mut cells = vec![SKY; GRID_W * GRID_H];
+            for y in 0..GRID_H {
+                for x in 0..GRID_W {
+                    let (u, v) = (x as f32 / (GRID_W - 1) as f32, y as f32 / (GRID_H - 1) as f32);
+                    let wob = (fine.at(u, v) - 0.5) * 0.05;
+                    let mut best = (f32::MAX, 0usize);
+                    for (i, s) in sites.iter().enumerate() {
+                        // sınırlar biraz kıvrılsın
+                        let d = ((s.0 - u) * 1.6).hypot(s.1 - v) + wob * (i as f32 % 3.0 - 1.0);
+                        if d < best.0 {
+                            best = (d, i);
+                        }
+                    }
+                    let edge = u.min(1.0 - u).min(v.min(1.0 - v) * 1.6);
+                    let land = best.0 < reach + noise.at(u, v) * 0.16 + fine.at(u, v) * 0.05 && edge > 0.03;
+                    if land {
+                        cells[y * GRID_W + x] = best.1 as u8;
+                    }
+                }
+            }
+            for (i, s) in sites.iter().enumerate() {
+                let (x, y) = ((s.0 * (GRID_W - 1) as f32) as usize, (s.1 * (GRID_H - 1) as f32) as usize);
+                cells[y * GRID_W + x] = i as u8;
+            }
+            let links = adjacency(&cells, n);
+            if connected(&links, n) || reach > 0.4 {
+                return WorldMap::finish(sites, cells, links, &mut rng);
+            }
+            reach += 0.02;
+        }
+    }
+
+    fn finish(sites: Vec<(f32, f32)>, cells: Vec<u8>, links: Vec<(usize, usize)>, rng: &mut Pcg32) -> WorldMap {
+        let n = sites.len();
+        let mut names: Vec<&'static str> = NAMES.to_vec();
+        for i in (1..names.len()).rev() {
+            names.swap(i, rng.below(i as u32 + 1) as usize);
+        }
+        let dh = distances(&links, n, 0);
+        let dr = distances(&links, n, 1);
+        let regions = (0..n)
+            .map(|i| {
+                let (x, _) = sites[i];
+                let capital = match i {
+                    0 => Some(Side::Heaven),
+                    1 => Some(Side::Rebel),
+                    _ => None,
+                };
+                let owner = if dh[i] < dr[i] || (dh[i] == dr[i] && x < 0.5) { Side::Heaven } else { Side::Rebel };
+                let front = match capital {
+                    Some(Side::Heaven) => Front::Council,
+                    Some(Side::Rebel) => Front::ShadowShore,
+                    None => {
+                        // batı bahçe ve meclis, doğu kan ve gölge; arada karışık
+                        let roll = rng.below(100) as f32 / 100.0;
+                        let east = x + (roll - 0.5) * 0.5;
+                        if east < 0.35 {
+                            if rng.chance(0.6) { Front::Garden } else { Front::Council }
+                        } else if east < 0.65 {
+                            [Front::Garden, Front::BloodLakes, Front::Council][rng.below(3) as usize]
+                        } else if rng.chance(0.55) {
+                            Front::BloodLakes
+                        } else {
+                            Front::ShadowShore
+                        }
+                    }
+                };
+                let name = match capital {
+                    Some(Side::Heaven) => HEAVEN_CAPITAL,
+                    Some(Side::Rebel) => REBEL_CAPITAL,
+                    None => names[i],
+                };
+                Region { name, pos: sites[i], front, owner, capital }
+            })
+            .collect();
+        WorldMap { regions, links, cells }
+    }
+
+    pub fn neighbors(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        self.links.iter().filter_map(move |&(a, b)| if a == i { Some(b) } else if b == i { Some(a) } else { None })
+    }
+
+    pub fn owned(&self, side: Side) -> usize {
+        self.regions.iter().filter(|r| r.owner == side).count()
+    }
+
+    pub fn capital(&self, side: Side) -> usize {
+        self.regions.iter().position(|r| r.capital == Some(side)).unwrap_or(0)
+    }
+
+    /// Bu tarafın saldırabileceği bölgeler: kendi toprağına komşu düşman bölgeleri.
+    pub fn targets(&self, side: Side) -> Vec<usize> {
+        (0..self.regions.len())
+            .filter(|&i| self.regions[i].owner != side && self.neighbors(i).any(|j| self.regions[j].owner == side))
+            .collect()
+    }
+
+    pub fn region_at(&self, u: f32, v: f32) -> Option<usize> {
+        if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+            return None;
+        }
+        let c = self.cells[(v * GRID_H as f32) as usize * GRID_W + (u * GRID_W as f32) as usize];
+        (c != SKY).then_some(c as usize)
+    }
+}
+
+fn adjacency(cells: &[u8], n: usize) -> Vec<(usize, usize)> {
+    let mut adj = vec![false; n * n];
+    for y in 0..GRID_H {
+        for x in 0..GRID_W {
+            let a = cells[y * GRID_W + x];
+            if a == SKY {
+                continue;
+            }
+            for (dx, dy) in [(1, 0), (0, 1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= GRID_W || ny >= GRID_H {
+                    continue;
+                }
+                let b = cells[ny * GRID_W + nx];
+                if b != SKY && b != a {
+                    adj[a as usize * n + b as usize] = true;
+                }
+            }
+        }
+    }
+    let mut links = Vec::new();
+    for i in 0..n {
+        for j in i + 1..n {
+            if adj[i * n + j] || adj[j * n + i] {
+                links.push((i, j));
+            }
+        }
+    }
+    links
+}
+
+fn distances(links: &[(usize, usize)], n: usize, from: usize) -> Vec<usize> {
+    let mut d = vec![usize::MAX; n];
+    d[from] = 0;
+    let mut q = VecDeque::from([from]);
+    while let Some(i) = q.pop_front() {
+        for &(a, b) in links {
+            let j = if a == i {
+                b
+            } else if b == i {
+                a
+            } else {
+                continue;
+            };
+            if d[j] == usize::MAX {
+                d[j] = d[i] + 1;
+                q.push_back(j);
+            }
+        }
+    }
+    d
+}
+
+fn connected(links: &[(usize, usize)], n: usize) -> bool {
+    distances(links, n, 0).iter().all(|d| *d != usize::MAX)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
-    /// Komutan düştü; sonraki cepheye yetişemez.
+    /// Komutan düştü; sonraki savaşa yetişemez.
     Fell(Kind),
     /// Önder düştü ama geri döner, yaralı.
     LeaderWounded(Kind, u8),
-    /// Komutan yaralı, sonraki cephede eksik canla.
+    /// Komutan yaralı, sonraki savaşta eksik canla.
     Wounded(Kind, u8),
     /// Melek isyana geçti.
     Defected(Kind),
-    /// Bu tarafa sonraki cephede ek birlik.
+    /// Bu tarafa sonraki savaşta ek birlik.
     Momentum(Side),
+    /// Bölge el değiştirdi.
+    Captured(usize, Side),
+    /// Saldırı püskürtüldü.
+    Held(usize, Side),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ending {
-    /// Göksel Ordu ezici: Lucifer ve isyancılar Gölge Kıyısı'na sürüldü.
+    /// Göksel Ordu üstün: Lucifer ve isyancılar Gölge Kıyısı'na sürüldü.
     Fall,
     /// Kimse üstün gelemedi.
     Eternal,
-    /// İsyan ezici: gökler ikiye bölündü.
+    /// İsyan üstün: gökler ikiye bölündü.
     Divided,
+}
+
+/// Bir savaşın kaydı: hangi bölge, kim saldırdı, kim kazandı, nasıl.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clash {
+    pub region: usize,
+    pub attacker: Side,
+    pub winner: Side,
+    pub reason: WinReason,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Campaign {
     pub seed: u64,
-    pub results: Vec<(Front, Side, WinReason)>,
+    pub map: WorldMap,
+    /// Sıradaki savaşta saldıran.
+    pub turn: Side,
+    /// Saldıranın seçtiği bölge.
+    pub pending: Option<usize>,
+    pub results: Vec<Clash>,
     pub carry: Carry,
-    /// Son cepheden sonra olanlar (sefer ekranında).
+    /// Son savaştan sonra olanlar (harita ekranında).
     pub notes: Vec<Note>,
 }
 
 impl Campaign {
     pub fn new(seed: u64) -> Campaign {
-        Campaign { seed, results: Vec::new(), carry: Carry::default(), notes: Vec::new() }
+        let mut c = Campaign {
+            seed,
+            map: WorldMap::generate(seed),
+            turn: Side::Rebel,
+            pending: None,
+            results: Vec::new(),
+            carry: Carry::default(),
+            notes: Vec::new(),
+        };
+        c.pending = c.ai_choice();
+        c
     }
 
-    pub fn next_front(&self) -> Option<Front> {
-        Front::ALL.get(self.results.len()).copied()
+    /// Yapay zekânın hedef seçimi: düşman başkentine en yakın, kendi
+    /// toprağıyla en çok sınırı olan bölge.
+    pub fn ai_choice(&self) -> Option<usize> {
+        let side = self.turn;
+        let enemy_cap = self.map.capital(side.other());
+        let d = distances(&self.map.links, self.map.regions.len(), enemy_cap);
+        let mut rng = Pcg32::new(self.seed.wrapping_add(self.results.len() as u64 * 101));
+        self.map
+            .targets(side)
+            .into_iter()
+            .map(|t| {
+                let border = self.map.neighbors(t).filter(|&j| self.map.regions[j].owner == side).count() as i32;
+                (d[t] as i32 * 10 - border * 4 - rng.below(4) as i32, t)
+            })
+            .min()
+            .map(|(_, t)| t)
     }
 
-    /// Sıradaki cephenin kurulumu: menünün ayarları, cephe, tohum ve taşınanlar.
+    /// Saldıranın seçimi; yalnız geçerli hedef kabul edilir.
+    pub fn choose(&mut self, region: usize) -> bool {
+        if self.ending().is_none() && self.map.targets(self.turn).contains(&region) {
+            self.pending = Some(region);
+            return true;
+        }
+        false
+    }
+
+    /// Sıradaki savaşın kurulumu: menünün ayarları, bölgenin cephesi, tohum, taşınanlar.
     pub fn setup(&self, base: Setup) -> Option<Setup> {
-        let front = self.next_front()?;
-        let seed = self.seed.wrapping_mul(31).wrapping_add(front.index() as u64 * 7919) % 100_000;
-        Some(Setup { front, seed, carry: self.carry, ..base })
-    }
-
-    pub fn wins(&self, side: Side) -> usize {
-        self.results.iter().filter(|r| r.1 == side).count()
+        if self.ending().is_some() {
+            return None;
+        }
+        let p = self.pending?;
+        let r = &self.map.regions[p];
+        let seed = self.seed.wrapping_mul(31).wrapping_add(self.results.len() as u64 * 7919 + p as u64 * 13) % 100_000;
+        Some(Setup { front: r.front, seed, carry: self.carry, ..base })
     }
 
     pub fn ending(&self) -> Option<Ending> {
-        if self.next_front().is_some() {
+        let m = &self.map;
+        if m.regions[m.capital(Side::Rebel)].owner == Side::Heaven {
+            return Some(Ending::Fall);
+        }
+        if m.regions[m.capital(Side::Heaven)].owner == Side::Rebel {
+            return Some(Ending::Divided);
+        }
+        if self.results.len() < MAX_STEPS && !m.targets(self.turn).is_empty() {
             return None;
         }
-        Some(match self.wins(Side::Heaven) {
-            3.. => Ending::Fall,
-            2 => Ending::Eternal,
-            _ => Ending::Divided,
+        let diff = m.owned(Side::Heaven) as i32 - m.owned(Side::Rebel) as i32;
+        Some(match diff {
+            2.. => Ending::Fall,
+            ..=-2 => Ending::Divided,
+            _ => Ending::Eternal,
         })
     }
 
-    /// Biten savaşı kaydeder ve sonraki cepheye taşınacakları hesaplar.
+    /// Biten savaşı kaydeder: bölge el değiştirir, taşınanlar hesaplanır, sıra döner.
     pub fn record(&mut self, b: &Battle) {
-        let Some((winner, reason)) = b.winner else { return };
+        let (Some((winner, reason)), Some(region)) = (b.winner, self.pending) else { return };
+        let attacker = self.turn;
         let old = self.carry;
         let mut carry = Carry::default();
         let mut notes = Vec::new();
+        if winner == attacker {
+            self.map.regions[region].owner = attacker;
+            notes.push(Note::Captured(region, attacker));
+        } else {
+            notes.push(Note::Held(region, winner));
+        }
         carry.extra[winner.index()] = MOMENTUM;
         notes.push(Note::Momentum(winner));
         carry.fallen = old.fallen;
         for k in Kind::ALL.iter().copied().filter(|k| k.stats().hero) {
             let i = k.index();
-            let unit = b.units.iter().find(|u| u.kind == k);
-            match unit {
-                None => {
-                    // savaşta yoktu: dinlendi
-                    carry.wounds[i] = old.wounds[i].saturating_sub(REST_HEAL);
-                }
+            match b.units.iter().find(|u| u.kind == k) {
+                None => carry.wounds[i] = old.wounds[i].saturating_sub(REST_HEAL),
                 Some(u) => {
                     if u.side != k.native_side() && k.native_side() == Side::Heaven && !Carry::has(old.fallen, k) {
                         carry.fallen |= 1 << i;
@@ -123,7 +456,12 @@ impl Campaign {
         }
         self.carry = carry;
         self.notes = notes;
-        self.results.push((b.setup.front, winner, reason));
+        self.results.push(Clash { region, attacker, winner, reason });
+        self.turn = attacker.other();
+        self.pending = None;
+        if self.ending().is_none() {
+            self.pending = self.ai_choice();
+        }
     }
 }
 
@@ -144,35 +482,58 @@ mod tests {
     }
 
     #[test]
-    fn campaign_runs_four_fronts_to_an_ending() {
+    fn maps_differ_per_seed_and_are_connected() {
+        let mut shapes = std::collections::BTreeSet::new();
+        for seed in 0..30 {
+            let m = WorldMap::generate(seed);
+            assert_eq!(m, WorldMap::generate(seed), "deterministik");
+            let n = m.regions.len();
+            assert!((8..=10).contains(&n), "tohum {seed}: {n} bölge");
+            assert!(connected(&m.links, n), "tohum {seed} bağlı değil");
+            assert_eq!(m.regions[m.capital(Side::Heaven)].owner, Side::Heaven);
+            assert_eq!(m.regions[m.capital(Side::Rebel)].owner, Side::Rebel);
+            assert!(!m.targets(Side::Rebel).is_empty());
+            shapes.insert((n, m.links.clone()));
+        }
+        assert!(shapes.len() > 20, "haritalar birbirinden farklı olmalı");
+    }
+
+    #[test]
+    fn campaign_runs_to_an_ending() {
         for seed in 0..6 {
             let mut c = Campaign::new(seed);
+            let mut steps = 0;
             while let Some(setup) = c.setup(Setup::default()) {
                 let b = play(setup);
                 assert!(b.winner.is_some());
                 c.record(&b);
-                // bir komutan hem yok hem isyancı olabilir ama Michael hep gelir
                 assert!(!Carry::has(c.carry.absent, Kind::Michael));
+                steps += 1;
+                assert!(steps <= MAX_STEPS);
             }
-            assert_eq!(c.results.len(), 4);
             assert!(c.ending().is_some());
         }
     }
 
     #[test]
-    fn fallen_angel_stays_with_the_rebels() {
+    fn attacker_takes_region_and_fallen_angel_stays() {
         let mut c = Campaign::new(3);
+        let target = c.pending.unwrap();
+        assert_eq!(c.turn, Side::Rebel);
         let mut b = Battle::new(c.setup(Setup::default()).unwrap());
-        let id = b.units.iter().find(|u| u.kind == Kind::Azazel).unwrap().id;
-        b.units.iter_mut().find(|u| u.id == id).unwrap().side = Side::Rebel;
         b.winner = Some((Side::Rebel, WinReason::Throne));
-        c.record(&b);
-        assert!(c.notes.contains(&Note::Defected(Kind::Azazel)));
-        assert!(c.notes.contains(&Note::Momentum(Side::Rebel)));
-        let next = Battle::new(c.setup(Setup::default()).unwrap());
-        assert_eq!(next.setup.front, Front::Garden);
-        if let Some(a) = next.units.iter().find(|u| u.kind == Kind::Azazel) {
-            assert_eq!(a.side, Side::Rebel);
+        let doubter = b.units.iter_mut().find(|u| u.kind == Kind::Azazel || u.kind == Kind::Semyaza);
+        let had = doubter.is_some();
+        if let Some(a) = doubter {
+            a.side = Side::Rebel;
         }
+        c.record(&b);
+        assert_eq!(c.map.regions[target].owner, Side::Rebel);
+        if had {
+            assert!(c.notes.iter().any(|n| matches!(n, Note::Defected(_))));
+            assert!(c.carry.fallen != 0);
+        }
+        assert_eq!(c.turn, Side::Heaven);
+        assert!(!c.choose(c.map.capital(Side::Heaven)), "kendi başkentine saldıramaz");
     }
 }

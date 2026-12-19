@@ -4,11 +4,12 @@
 
 use super::ai::Action;
 use super::battle::{ArmySize, Battle, Carry, Front, Setup, WinReason};
-use super::campaign::Campaign;
+use super::campaign::{Campaign, Clash};
 use super::hex::Hex;
 use super::units::Side;
 
-pub const MAGIC: &str = "eternal-war-kayit 1";
+/// Sürüm 2: haritalı sefer (sürüm 1 kayıtları okunmaz, yok sayılır).
+pub const MAGIC: &str = "eternal-war-kayit 2";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveData {
@@ -72,8 +73,12 @@ impl SaveData {
         if let Some(c) = &self.campaign {
             out.push_str(&format!("campaign {}\n", c.seed));
             out.push_str(&format!("carry {}\n", setup_text(&Setup { carry: c.carry, ..self.base })));
-            for (f, s, r) in &c.results {
-                out.push_str(&format!("result {} {} {}\n", f.index(), s.index(), r.index()));
+            out.push_str(&format!("turn {}\n", c.turn.index()));
+            out.push_str(&format!("pending {}\n", c.pending.map(|p| p as i64).unwrap_or(-1)));
+            let owners: String = c.map.regions.iter().map(|r| if r.owner == Side::Rebel { '1' } else { '0' }).collect();
+            out.push_str(&format!("owners {owners}\n"));
+            for r in &c.results {
+                out.push_str(&format!("result {} {} {} {}\n", r.region, r.attacker.index(), r.winner.index(), r.reason.index()));
             }
         }
         if let Some((setup, acts)) = &self.battle {
@@ -103,9 +108,29 @@ impl SaveData {
                 "base" => data.base = parse_setup(rest)?,
                 "campaign" => data.campaign = Some(Campaign::new(rest.trim().parse().ok()?)),
                 "carry" => data.campaign.as_mut()?.carry = parse_setup(rest)?.carry,
+                "turn" => data.campaign.as_mut()?.turn = side(rest.trim().parse().ok()?),
+                "pending" => {
+                    let p: i64 = rest.trim().parse().ok()?;
+                    data.campaign.as_mut()?.pending = (p >= 0).then_some(p as usize);
+                }
+                "owners" => {
+                    let c = data.campaign.as_mut()?;
+                    let o = rest.trim();
+                    if o.len() != c.map.regions.len() {
+                        return None;
+                    }
+                    for (r, ch) in c.map.regions.iter_mut().zip(o.chars()) {
+                        r.owner = if ch == '1' { Side::Rebel } else { Side::Heaven };
+                    }
+                }
                 "result" => {
                     let v = nums()?;
-                    let r = (*Front::ALL.get(*v.first()? as usize)?, side(*v.get(1)? as usize), *WinReason::ALL.get(*v.get(2)? as usize)?);
+                    let r = Clash {
+                        region: *v.first()? as usize,
+                        attacker: side(*v.get(1)? as usize),
+                        winner: side(*v.get(2)? as usize),
+                        reason: *WinReason::ALL.get(*v.get(3)? as usize)?,
+                    };
                     data.campaign.as_mut()?.results.push(r);
                 }
                 "battle" => data.battle = Some((parse_setup(rest)?, Vec::new())),
@@ -170,12 +195,18 @@ mod tests {
             acts.push(a);
         }
         let mut camp = Campaign::new(5);
-        camp.results.push((Front::Council, Side::Rebel, WinReason::Throne));
+        camp.results.push(Clash { region: 2, attacker: Side::Rebel, winner: Side::Rebel, reason: WinReason::Throne });
+        camp.map.regions[2].owner = Side::Rebel;
+        camp.turn = Side::Heaven;
+        camp.pending = camp.ai_choice();
         camp.carry.fallen = 1 << 7;
         camp.carry.wounds[3] = 2;
         let data = SaveData { mode: 1, base: setup, campaign: Some(camp), battle: Some((setup, acts.clone())) };
         let back = SaveData::from_text(&data.to_text()).expect("kayıt okunmalı");
         assert_eq!(back.to_text(), data.to_text());
+        let (bc, dc) = (back.campaign.as_ref().unwrap(), data.campaign.as_ref().unwrap());
+        assert_eq!(bc.map, dc.map);
+        assert_eq!((bc.turn, bc.pending, &bc.results), (dc.turn, dc.pending, &dc.results));
         let r = replay(setup, &back.battle.unwrap().1).expect("yeniden oynanmalı");
         assert_eq!(r.round, b.round);
         assert_eq!(r.active, b.active);

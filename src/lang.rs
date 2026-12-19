@@ -144,16 +144,18 @@ pub fn event(e: &Event, name: impl Fn(u32) -> String) -> Option<String> {
 // ------------------------------------------------------------ sefer
 
 pub const CAMPAIGN: &str = "BİRİNCİ ÇAĞ SEFERİ";
-pub const CAMPAIGN_INTRO: &str = "Dört cephe sırayla: Meclis, Bahçe, Kan Gölleri, Gölge Kıyısı. Kazanan sonraki cepheye iki ek birlikle girer; düşen komutan bir cephe gelemez, yaralı olan eksik canla gelir. Saf değiştiren melek bir daha dönmez.";
+pub const CAMPAIGN_INTRO: &str = "Gökler bölündü: batıda Göksel Taht, doğuda Kara Taç. Taraflar sırayla komşu bir bölgeye saldırır; kazanan bölgeyi alır ve sonraki savaşa iki ek birlikle girer. Düşen komutan bir savaş gelemez, saf değiştiren melek bir daha dönmez. Başkenti düşen kaybeder.";
 
-pub fn note(n: &crate::sim::campaign::Note) -> String {
+pub fn note(n: &crate::sim::campaign::Note, map: &crate::sim::campaign::WorldMap) -> String {
     use crate::sim::campaign::Note;
     match n {
-        Note::Fell(k) => format!("{} düştü; sonraki cepheye yetişemeyecek.", kind(*k)),
-        Note::LeaderWounded(k, w) => format!("{} düştü ama kalktı; sonraki cepheye {w} can eksik gelecek.", kind(*k)),
-        Note::Wounded(k, w) => format!("{} yaralı: sonraki cephede {w} can eksik.", kind(*k)),
+        Note::Captured(r, s) => format!("{} düştü: artık {} toprağı.", map.regions[*r].name, side(*s)),
+        Note::Held(r, s) => format!("{} tutuldu: {} saldırıyı püskürttü.", map.regions[*r].name, side(*s)),
+        Note::Fell(k) => format!("{} düştü; sonraki savaşa yetişemeyecek.", kind(*k)),
+        Note::LeaderWounded(k, w) => format!("{} düştü ama kalktı; sonraki savaşa {w} can eksik gelecek.", kind(*k)),
+        Note::Wounded(k, w) => format!("{} yaralı: sonraki savaşta {w} can eksik.", kind(*k)),
         Note::Defected(k) => format!("{} isyana geçti; bundan sonra Lucifer'in safında.", kind(*k)),
-        Note::Momentum(s) => format!("{} zaferle ilerliyor: sonraki cephede +2 birlik.", side(*s)),
+        Note::Momentum(s) => format!("{} zaferle ilerliyor: sonraki savaşta +2 birlik.", side(*s)),
     }
 }
 
