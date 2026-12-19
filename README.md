@@ -44,4 +44,9 @@ Ortam değişkenleri: `EW_MUTE=1` sessiz, `EW_SHOT=dosya.png` kendi kendine oyna
 çekim alır (`EW_SHOT_TIME`, `EW_SHOT_SCREEN=menu`, `EW_FRONT=0..3`, `EW_SEED`),
 `EW_TRACE=1` yapay zekâ eylemlerini yazar.
 
+## Destek
+
+Oyunu beğendiysen geliştiriciye bir kahve ısmarlayabilirsin:
+[buymeacoffee.com/padrosum](https://buymeacoffee.com/padrosum) (menüde "Bir kahve ısmarla" ya da B tuşu).
+
 Lisans GPL-3.0-or-later (PS2 hattı Necrom/Infernal Till'den).
