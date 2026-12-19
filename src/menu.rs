@@ -15,7 +15,9 @@ use crate::{Banner, Game, Mode, Screen};
 
 const MODES: [Mode; 4] = [Mode::Play(Side::Heaven), Mode::Play(Side::Rebel), Mode::HotSeat, Mode::Watch];
 const SIZES: [ArmySize; 3] = [ArmySize::Small, ArmySize::Medium, ArmySize::Large];
-const ROWS: usize = 9;
+const ROWS: usize = 10;
+/// Geliştiriciye destek: menüde "Bir kahve ısmarla" satırı ve B tuşu açar.
+pub const DONATE_URL: &str = "https://buymeacoffee.com/padrosum";
 
 #[derive(Resource)]
 pub struct MenuState {
@@ -74,6 +76,7 @@ fn row_text(m: &MenuState, i: usize, game: &Game) -> Option<String> {
         6 => "SAVAŞA BAŞLA".into(),
         7 if game.started && game.battle.winner.is_none() => "Savaşa dön".into(),
         7 => return None,
+        8 => "Bir kahve ısmarla‹buymeacoffee.com/padrosum".into(),
         _ => "Çık".into(),
     })
 }
@@ -128,9 +131,17 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                             font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }),
                             TextColor(BONE),
                             Node { min_width: if i < 6 { Val::Px(150.0) } else { Val::Auto }, ..default() },
+                            TextLayout { linebreak: LineBreak::NoWrap, ..default() },
                             MenuKey,
                         ));
-                        r.spawn((Text::new(""), font(&f.bold, 18.0), TextColor(BONE), MenuValue));
+                        r.spawn((
+                            Text::new(""),
+                            font(if i == 8 { &f.regular } else { &f.bold }, if i == 8 { 15.0 } else { 18.0 }),
+                            TextColor(BONE),
+                            TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                            Node { margin: UiRect::left(Val::Px(if i == 8 { 14.0 } else { 0.0 })), ..default() },
+                            MenuValue,
+                        ));
                     });
                 }
                 p.spawn((
@@ -141,10 +152,23 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                     MenuLore,
                 ));
                 p.spawn(Node { margin: UiRect::top(Val::Px(18.0)), ..default() }).with_children(|h| {
-                    hint_rows(h, &art, f, &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla")]], AlignItems::Start);
+                    hint_rows(h, &art, f, &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla"), ("B", "bağış")]], AlignItems::Start);
                 });
             });
         });
+}
+
+/// Adresi masaüstü tarayıcısında açar (Necrom'daki gibi).
+pub fn open_url(url: &str) {
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Err(err) = result {
+        warn!("adres açılamadı: {err}");
+    }
 }
 
 fn cycle<T: Copy + PartialEq>(all: &[T], now: T, d: i32) -> T {
@@ -215,6 +239,9 @@ pub fn input(
             }
         }
     }
+    if keys.just_pressed(KeyCode::KeyB) {
+        open_url(DONATE_URL);
+    }
     let mut changed = false;
     if keys.just_pressed(KeyCode::KeyR) {
         m.setup.seed = (m.setup.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) % 100_000;
@@ -268,6 +295,10 @@ pub fn input(
             }
             7 => *screen = Screen::Battle,
             8 => {
+                open_url(DONATE_URL);
+                sfx.play(Cue::Select, 0.5, 1.0);
+            }
+            9 => {
                 exit.write(AppExit::Success);
             }
             _ => {}
@@ -307,7 +338,7 @@ pub fn show(
             if let Ok((mut t, mut col, is_value)) = texts.get_mut(c) {
                 let full = text.clone().unwrap_or_default();
                 let (k, v) = match full.find('‹') {
-                    Some(i) => (full[..i].to_string(), full[i..].to_string()),
+                    Some(i) => (full[..i].to_string(), full[i..].trim_start_matches(|c| c == '‹' && row.0 == 8).to_string()),
                     None => (full.clone(), String::new()),
                 };
                 let s = if is_value { v } else { k };
@@ -317,7 +348,9 @@ pub fn show(
                 col.0 = match row.0 {
                     0..6 if !is_value => DIM,
                     6 => HEAVEN_GOLD,
-                    8 => DIM,
+                    8 if is_value => DIM,
+                    8 => HEAVEN_GOLD,
+                    9 => DIM,
                     0 if m.mode == 1 => crate::board::side_text(crate::sim::units::Side::Rebel),
                     _ => BONE,
                 };
