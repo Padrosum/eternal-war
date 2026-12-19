@@ -62,6 +62,11 @@ Sol tık seç / yürü / saldır, sağ tık bırak, Tab sıradaki birlik, Boşlu
 bitir (zar ve yürüyüşü hızlandırır), WASD kaydır, Q/E döndür, tekerlek yakınlaş,
 Esc menü.
 
+## İndir
+
+[Sürümler](https://github.com/Padrosum/eternal-war/releases) sayfasında Linux
+AppImage ve Windows kurulumu var. Yol haritası: [ROADMAP.md](ROADMAP.md).
+
 ## Derleme
 
 ```sh

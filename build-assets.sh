@@ -14,4 +14,5 @@ if [ "${EW_PREVIEW:-0}" = 1 ]; then
   EW_SET=angels blender -b -P blender/preview.py
   blender -b -P blender/preview_board.py
 fi
+python3 tools/brand.py
 echo "assets ready"
