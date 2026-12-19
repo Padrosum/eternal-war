@@ -129,7 +129,10 @@ mod tests {
     fn write_then_load_restores_battle_and_campaign() {
         let dir = std::env::temp_dir().join(format!("ew-kayit-{}", std::process::id()));
         // SAFETY: bu süreçte kayıt yolunu okuyan başka test yok
-        unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", &dir);
+            std::env::set_var("APPDATA", &dir);
+        }
         let base = Setup { seed: 42, ..Setup::default() };
         let mut g = Game::new(base, Mode::Play(Side::Rebel));
         g.campaign = Some(Campaign::new(42));

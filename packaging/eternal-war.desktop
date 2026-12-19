@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=The Being One: Eternal War
+GenericName=Altıgen strateji
+Comment=Yeni Yaratılış'ın birinci çağ isyanı, PS2 görünümlü sıra tabanlı strateji
+Exec=eternal-war
+Icon=eternal-war
+Categories=Game;StrategyGame;
+Terminal=false
