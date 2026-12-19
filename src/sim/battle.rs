@@ -52,6 +52,10 @@ pub enum Mod {
     Terrain(Terrain, i8),
     BloodMoon,
     Adjacent,
+    /// Asmodeus'un öfkesi (+2).
+    Wrath,
+    /// Astaroth'un kehaneti: savunana −1.
+    Prophecy,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -93,6 +97,10 @@ pub enum Event {
     Calmed { unit: u32, level: u8 },
     Defected { unit: u32 },
     Died { unit: u32 },
+    /// Beelzebub'un sinek bulutu: tur başı yarası.
+    Plague { unit: u32, amount: u8 },
+    /// Satan'ın fısıltısı: şüphe büyüdü.
+    Tempted { unit: u32 },
     Holding { side: Side, turns: u8 },
     Victory { side: Side, reason: WinReason },
 }
@@ -155,15 +163,15 @@ pub struct Carry {
     pub extra: [u8; 2],
     /// İsyana geçmiş melek komutanlar (`Kind::index` bit maskesi); artık
     /// Lucifer'in safında başlarlar.
-    pub fallen: u16,
+    pub fallen: u32,
     /// Önceki cephede düşen, bu cepheye yetişemeyen komutanlar.
-    pub absent: u16,
+    pub absent: u32,
     /// Komutan başına can kaybı (yaralar).
-    pub wounds: [u8; 14],
+    pub wounds: [u8; Kind::COUNT],
 }
 
 impl Carry {
-    pub fn has(mask: u16, k: Kind) -> bool {
+    pub fn has(mask: u32, k: Kind) -> bool {
         mask & (1 << k.index()) != 0
     }
 }
@@ -177,11 +185,14 @@ pub struct Setup {
     pub leader_rule: bool,
     pub max_rounds: u32,
     pub carry: Carry,
+    /// Savaşa katılan cehennem efendileri (`Kind::LORDS` bit maskesi);
+    /// 0 ise tohumdan iki efendi seçilir.
+    pub lords: u8,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { front: Front::Council, size: ArmySize::Medium, seed: 1, blood_moon: true, leader_rule: true, max_rounds: 20, carry: Carry::default() }
+        Setup { front: Front::Council, size: ArmySize::Medium, seed: 1, blood_moon: true, leader_rule: true, max_rounds: 20, carry: Carry::default(), lords: 0 }
     }
 }
 
@@ -260,7 +271,8 @@ impl Battle {
         let herald = self.alive(u.side).any(|o| {
             o.id != u.id && o.kind.stats().ability == Ability::Herald && o.hex.distance(u.hex) <= 2
         });
-        base + herald as u8
+        let sloth = self.alive(u.side.other()).any(|o| o.kind.stats().ability == Ability::Sloth && o.hex.distance(u.hex) <= 1);
+        (base + herald as u8).saturating_sub(sloth as u8).max(1)
     }
 
     fn enemy_adjacent(&self, side: Side, h: Hex) -> bool {
@@ -378,6 +390,10 @@ impl Battle {
                 mods.push(Mod::Adjacent);
             }
         }
+        if s.ability == Ability::Wrath && a.hp * 2 <= s.hp {
+            n += 2;
+            mods.push(Mod::Wrath);
+        }
         if let Some(t) = self.map.get(&from) {
             let k = t.atk_bonus(a.side);
             if k != 0 {
@@ -393,8 +409,17 @@ impl Battle {
     }
 
     pub fn defense_dice(&self, d: &Unit) -> (u8, Vec<Mod>) {
+        self.defense_vs(None, d)
+    }
+
+    /// Savunma zarı; saldıran biliniyorsa onun yeteneği de (Astaroth).
+    pub fn defense_vs(&self, attacker: Option<Kind>, d: &Unit) -> (u8, Vec<Mod>) {
         let mut n = d.kind.stats().def as i8;
         let mut mods = Vec::new();
+        if attacker.is_some_and(|k| k.stats().ability == Ability::Prophecy) {
+            n -= 1;
+            mods.push(Mod::Prophecy);
+        }
         if let Some(t) = self.map.get(&d.hex) {
             let k = t.def_bonus();
             if k != 0 {
@@ -413,7 +438,7 @@ impl Battle {
     pub fn expected_damage(&self, a: &Unit, d: &Unit, from: Hex) -> f32 {
         let (n, _) = self.attack_dice(a, d, from, false);
         let p = (7 - Self::hit_need(a.kind)) as f32 / 6.0;
-        let (m, _) = self.defense_dice(d);
+        let (m, _) = self.defense_vs(Some(a.kind), d);
         (n as f32 * p - m as f32 * (7 - BLOCK_ON) as f32 / 6.0).max(0.1)
     }
 
@@ -422,7 +447,7 @@ impl Battle {
         let d = self.unit(d_id).cloned().expect("savunan yok");
         let (n, mods) = self.attack_dice(&a, &d, a.hex, counter);
         let attack = Roll { dice: (0..n).map(|_| self.rng.d6()).collect(), need: Self::hit_need(a.kind), mods };
-        let (m, dmods) = self.defense_dice(&d);
+        let (m, dmods) = self.defense_vs(Some(a.kind), &d);
         let defense = Roll { dice: (0..m).map(|_| self.rng.d6()).collect(), need: BLOCK_ON, mods: dmods };
         let damage = attack.successes().saturating_sub(defense.successes());
         let target = self.unit_mut(d_id).expect("savunan yok");
@@ -431,6 +456,10 @@ impl Battle {
         if killed {
             self.events.push(Event::Died { unit: d_id });
             self.on_death(&d);
+            // Mammon'un açgözlülüğü: öldürdüğünden can alır
+            if a.kind.stats().ability == Ability::Greed {
+                self.restore(a_id, 2);
+            }
         }
         Exchange { attack, defense, damage, killed }
     }
@@ -453,8 +482,27 @@ impl Battle {
         Some(Combat { attacker: id, defender: target, ranged, strike, counter })
     }
 
-    /// Ölüm şüpheyi büyütür: bitişikteki şüpheli dostlar sarsılır.
+    fn restore(&mut self, id: u32, amount: u8) {
+        let Some(u) = self.unit_mut(id) else { return };
+        let max = u.kind.stats().hp;
+        let gained = amount.min(max.saturating_sub(u.hp));
+        if gained > 0 {
+            u.hp += gained;
+            self.events.push(Event::Healed { unit: id, amount: gained });
+        }
+    }
+
+    /// Ölüm şüpheyi büyütür: bitişikteki şüpheli dostlar sarsılır; Baal
+    /// bitişikte düşen dostundan güç alır.
     fn on_death(&mut self, dead: &Unit) {
+        let baal: Vec<u32> = self
+            .alive(dead.side)
+            .filter(|u| u.kind.stats().ability == Ability::Sacrifice && u.hex.distance(dead.hex) <= 1)
+            .map(|u| u.id)
+            .collect();
+        for id in baal {
+            self.restore(id, 2);
+        }
         let ids: Vec<u32> = self
             .units
             .iter()
@@ -507,6 +555,8 @@ impl Battle {
             u.attacked = false;
         }
         self.heal(side);
+        self.plague(side);
+        self.tempt(side);
         self.calm(side);
         self.hold_throne(side);
         self.check_victory();
@@ -559,6 +609,41 @@ impl Battle {
         }
         for id in healed {
             self.events.push(Event::Healed { unit: id, amount: 1 });
+        }
+    }
+
+    /// Beelzebub'un sinekleri: bitişik düşmanlar 1 yara alır ama ölmez.
+    fn plague(&mut self, side: Side) {
+        let flies: Vec<Hex> = self.alive(side).filter(|u| u.kind.stats().ability == Ability::Plague).map(|u| u.hex).collect();
+        if flies.is_empty() {
+            return;
+        }
+        let mut hit = Vec::new();
+        for u in self.units.iter_mut().filter(|u| u.alive() && u.side != side && u.hp > 1) {
+            if flies.iter().any(|h| h.distance(u.hex) <= 1) {
+                u.hp -= 1;
+                hit.push(u.id);
+            }
+        }
+        for unit in hit {
+            self.events.push(Event::Plague { unit, amount: 1 });
+        }
+    }
+
+    /// Satan'ın fısıltısı: 2 karo içindeki şüpheli meleklerin şüphesi büyür.
+    fn tempt(&mut self, side: Side) {
+        let tempters: Vec<Hex> = self.alive(side).filter(|u| u.kind.stats().ability == Ability::Temptation).map(|u| u.hex).collect();
+        if tempters.is_empty() {
+            return;
+        }
+        let ids: Vec<u32> = self
+            .alive(side.other())
+            .filter(|u| u.kind.stats().ability == Ability::Doubt && tempters.iter().any(|h| h.distance(u.hex) <= 2))
+            .map(|u| u.id)
+            .collect();
+        for id in ids {
+            self.events.push(Event::Tempted { unit: id });
+            self.add_doubt(id);
         }
     }
 
@@ -764,5 +849,68 @@ mod tests {
             b.end_turn();
         }
         assert_eq!(b.winner, Some((Side::Rebel, WinReason::Throne)));
+    }
+
+    #[test]
+    fn lord_abilities() {
+        // Belphegor: bitişik düşmanın hareketi 1 eksik
+        let mut b = empty(Front::Garden);
+        let g = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(4, 4));
+        let base = b.move_points(b.unit(g).unwrap());
+        b.add_unit(Kind::Belphegor, Side::Rebel, Hex::from_offset(5, 4));
+        assert_eq!(b.move_points(b.unit(g).unwrap()), base - 1);
+
+        // Asmodeus: yarı canın altında +2 zar
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Asmodeus, Side::Rebel, Hex::from_offset(4, 4));
+        let d = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(5, 4));
+        let (full, _) = b.attack_dice(b.unit(a).unwrap(), b.unit(d).unwrap(), Hex::from_offset(4, 4), false);
+        b.units.iter_mut().find(|u| u.id == a).unwrap().hp = 3;
+        let (hurt, mods) = b.attack_dice(b.unit(a).unwrap(), b.unit(d).unwrap(), Hex::from_offset(4, 4), false);
+        assert_eq!(hurt, full + 2);
+        assert!(mods.contains(&Mod::Wrath));
+
+        // Astaroth: hedefin savunma zarı 1 eksik
+        let mut b = empty(Front::Garden);
+        b.add_unit(Kind::Astaroth, Side::Rebel, Hex::from_offset(4, 4));
+        let d = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(6, 4));
+        let du = b.unit(d).unwrap();
+        assert_eq!(b.defense_vs(Some(Kind::Astaroth), du).0 + 1, b.defense_dice(du).0);
+
+        // Beelzebub: isyanın tur başında bitişik düşman 1 yara alır, 1 canda ölmez
+        let mut b = empty(Front::Garden);
+        b.add_unit(Kind::Beelzebub, Side::Rebel, Hex::from_offset(4, 4));
+        let g = b.add_unit(Kind::Guard, Side::Heaven, Hex::from_offset(5, 4));
+        let weak = b.add_unit(Kind::Archer, Side::Heaven, Hex::from_offset(3, 4));
+        b.units.iter_mut().find(|u| u.id == weak).unwrap().hp = 1;
+        b.add_unit(Kind::Michael, Side::Heaven, Hex::from_offset(0, 0));
+        b.end_turn();
+        assert_eq!(b.unit(g).unwrap().hp, Kind::Guard.stats().hp - 1);
+        assert_eq!(b.unit(weak).unwrap().hp, 1);
+
+        // Satan: 2 karo içindeki şüpheli meleğe tur başında +1 şüphe
+        let mut b = empty(Front::Garden);
+        b.add_unit(Kind::Satan, Side::Rebel, Hex::from_offset(4, 4));
+        let az = b.add_unit(Kind::Azazel, Side::Heaven, Hex::from_offset(6, 4));
+        b.add_unit(Kind::Michael, Side::Heaven, Hex::from_offset(0, 0));
+        b.end_turn();
+        assert_eq!(b.unit(az).unwrap().doubt, 1);
+
+        // Baal: bitişikte dostu düşünce +2 can
+        let mut b = empty(Front::Garden);
+        let baal = b.add_unit(Kind::Baal, Side::Rebel, Hex::from_offset(4, 4));
+        let imp = b.add_unit(Kind::Imp, Side::Rebel, Hex::from_offset(5, 4));
+        b.units.iter_mut().find(|u| u.id == baal).unwrap().hp = 3;
+        let dead = b.unit(imp).unwrap().clone();
+        b.units.iter_mut().find(|u| u.id == imp).unwrap().hp = 0;
+        b.on_death(&dead);
+        assert_eq!(b.unit(baal).unwrap().hp, 5);
+
+        // Mammon: öldürünce +2 can (en çok tam can)
+        let mut b = empty(Front::Garden);
+        let m = b.add_unit(Kind::Mammon, Side::Rebel, Hex::from_offset(4, 4));
+        b.units.iter_mut().find(|u| u.id == m).unwrap().hp = 2;
+        b.restore(m, 2);
+        assert_eq!(b.unit(m).unwrap().hp, 4);
     }
 }

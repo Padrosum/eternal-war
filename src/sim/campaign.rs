@@ -17,6 +17,7 @@
 use std::collections::VecDeque;
 
 use super::battle::{Battle, Carry, Front, Setup, WinReason};
+use super::front;
 use super::rng::Pcg32;
 use super::units::{Kind, Side};
 
@@ -65,6 +66,8 @@ pub struct Region {
     pub front: Front,
     pub owner: Side,
     pub capital: Option<Side>,
+    /// Bölgenin cehennem efendisi: buradaki savaşa İsyan'ın yanında katılır.
+    pub lord: Kind,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +165,11 @@ impl WorldMap {
         for i in (1..names.len()).rev() {
             names.swap(i, rng.below(i as u32 + 1) as usize);
         }
+        // Göksel Taht'ı Baal ister (efendi, taht), Kara Taç Satan'ındır; öbürleri karışık
+        let mut pool = [Kind::Mammon, Kind::Belphegor, Kind::Beelzebub, Kind::Asmodeus, Kind::Astaroth];
+        for i in (1..pool.len()).rev() {
+            pool.swap(i, rng.below(i as u32 + 1) as usize);
+        }
         let dh = distances(&links, n, 0);
         let dr = distances(&links, n, 1);
         let regions = (0..n)
@@ -196,7 +204,12 @@ impl WorldMap {
                     Some(Side::Rebel) => REBEL_CAPITAL,
                     None => names[i],
                 };
-                Region { name, pos: sites[i], front, owner, capital }
+                let lord = match capital {
+                    Some(Side::Heaven) => Kind::Baal,
+                    Some(Side::Rebel) => Kind::Satan,
+                    None => pool[(i - 2) % pool.len()],
+                };
+                Region { name, pos: sites[i], front, owner, capital, lord }
             })
             .collect();
         WorldMap { regions, links, cells }
@@ -388,7 +401,31 @@ impl Campaign {
         let p = self.pending?;
         let r = &self.map.regions[p];
         let seed = self.seed.wrapping_mul(31).wrapping_add(self.results.len() as u64 * 7919 + p as u64 * 13) % 100_000;
-        Some(Setup { front: r.front, seed, carry: self.carry, ..base })
+        Some(Setup { front: r.front, seed, carry: self.carry, lords: self.lords(p), ..base })
+    }
+
+    /// Bölgedeki savaşın efendileri: bölgenin efendisi ve komşu bir İsyan
+    /// bölgesinden yardıma gelen ikinci efendi. Düşmüş (bu savaşa yetişemeyen)
+    /// efendinin yerine sıradaki gelir.
+    pub fn lords(&self, region: usize) -> u8 {
+        let here = |k: &Kind| !Carry::has(self.carry.absent, *k);
+        let m = &self.map;
+        let mut want: Vec<Kind> = vec![m.regions[region].lord];
+        want.extend(m.neighbors(region).filter(|&j| m.regions[j].owner == Side::Rebel).map(|j| m.regions[j].lord));
+        want.extend(Kind::LORDS);
+        let mut mask = 0u8;
+        let mut picked = 0;
+        for k in want {
+            if picked == 2 {
+                break;
+            }
+            let bit = front::lord_bit(k);
+            if here(&k) && mask & bit == 0 {
+                mask |= bit;
+                picked += 1;
+            }
+        }
+        mask
     }
 
     pub fn ending(&self) -> Option<Ending> {

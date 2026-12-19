@@ -53,7 +53,7 @@ pub struct Art {
 }
 
 impl Art {
-    fn portrait(&self, k: Kind) -> Handle<Image> {
+    pub fn portrait(&self, k: Kind) -> Handle<Image> {
         self.portraits.get(k.model()).cloned().unwrap_or_default()
     }
 }

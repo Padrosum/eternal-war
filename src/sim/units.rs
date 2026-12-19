@@ -38,6 +38,14 @@ pub enum Kind {
     Hooded,
     EyeBeast,
     Lucifer,
+    // cehennem efendileri: Lucifer'in safına geçen büyük melekler
+    Mammon,
+    Belphegor,
+    Baal,
+    Beelzebub,
+    Asmodeus,
+    Astaroth,
+    Satan,
 }
 
 /// Komutan yeteneği.
@@ -54,6 +62,20 @@ pub enum Ability {
     Reaper,
     /// Şüphe: dostları öldükçe ve Kızıl Ay'da taraf değiştirebilir (Azazel, Semyaza).
     Doubt,
+    /// Açgözlülük: öldürdüğü her birlikten 2 can alır (Mammon).
+    Greed,
+    /// Uyuşukluk: bitişik düşmanların hareketi 1 eksik (Belphegor).
+    Sloth,
+    /// Kurban: bitişikte bir dostu düşünce 2 can kazanır (Baal).
+    Sacrifice,
+    /// Veba: tur başında bitişik düşmanlar 1 yara alır, öldürmez (Beelzebub).
+    Plague,
+    /// Öfke: canı yarıya inince +2 saldırı zarı (Asmodeus).
+    Wrath,
+    /// Kehanet: saldırdığı birlik 1 eksik savunma zarı atar (Astaroth).
+    Prophecy,
+    /// Ayartma: tur başında 2 karo içindeki şüpheli meleklere +1 şüphe (Satan).
+    Temptation,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -73,7 +95,10 @@ const fn st(hp: u8, atk: u8, def: u8, mov: u8, range: u8, hero: bool, ability: A
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const COUNT: usize = 21;
+    pub const LORDS: [Kind; 7] = [Kind::Mammon, Kind::Belphegor, Kind::Baal, Kind::Beelzebub, Kind::Asmodeus, Kind::Astaroth, Kind::Satan];
+
+    pub const ALL: [Kind; Kind::COUNT] = [
         Kind::Guard,
         Kind::Archer,
         Kind::Seraph,
@@ -88,6 +113,13 @@ impl Kind {
         Kind::Hooded,
         Kind::EyeBeast,
         Kind::Lucifer,
+        Kind::Mammon,
+        Kind::Belphegor,
+        Kind::Baal,
+        Kind::Beelzebub,
+        Kind::Asmodeus,
+        Kind::Astaroth,
+        Kind::Satan,
     ];
 
     pub fn stats(self) -> Stats {
@@ -107,6 +139,13 @@ impl Kind {
             Kind::Hooded => st(3, 3, 1, 3, 2, false, A::None),
             Kind::EyeBeast => st(6, 2, 3, 2, 1, false, A::None),
             Kind::Lucifer => st(10, 5, 4, 4, 1, true, A::Banner),
+            Kind::Mammon => st(7, 3, 3, 4, 1, true, A::Greed),
+            Kind::Belphegor => st(8, 3, 4, 3, 1, true, A::Sloth),
+            Kind::Baal => st(7, 4, 3, 4, 1, true, A::Sacrifice),
+            Kind::Beelzebub => st(6, 3, 2, 5, 1, true, A::Plague),
+            Kind::Asmodeus => st(6, 4, 2, 4, 1, true, A::Wrath),
+            Kind::Astaroth => st(5, 3, 2, 4, 3, true, A::Prophecy),
+            Kind::Satan => st(6, 3, 2, 5, 2, true, A::Temptation),
         }
     }
 
@@ -115,10 +154,16 @@ impl Kind {
         matches!(self, Kind::Michael | Kind::Lucifer)
     }
 
+    /// Cehennem efendisi (sefer bölgelerinin efendileri).
+    pub fn is_lord(self) -> bool {
+        Kind::LORDS.contains(&self)
+    }
+
     /// Birliğin ilk safı (Azazel ve Semyaza Göksel Ordu'da başlar).
     pub fn native_side(self) -> Side {
         match self {
             Kind::RedDemon | Kind::Imp | Kind::Hooded | Kind::EyeBeast | Kind::Lucifer => Side::Rebel,
+            k if k.is_lord() => Side::Rebel,
             _ => Side::Heaven,
         }
     }
@@ -139,6 +184,13 @@ impl Kind {
             Kind::Hooded => "hooded",
             Kind::EyeBeast => "eye_beast",
             Kind::Lucifer => "lucifer",
+            Kind::Mammon => "mammon",
+            Kind::Belphegor => "belphegor",
+            Kind::Baal => "baal",
+            Kind::Beelzebub => "beelzebub",
+            Kind::Asmodeus => "asmodeus",
+            Kind::Astaroth => "astaroth",
+            Kind::Satan => "satan",
         }
     }
 
