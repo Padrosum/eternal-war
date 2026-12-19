@@ -75,7 +75,7 @@ fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
         4 => format!("Komutan kuralı‹ {} ›  düşerse yenilgi", onoff(s.leader_rule)),
         5 => format!("Tohum‹ {} ›  R: rastgele", s.seed),
         6 => "TEK SAVAŞ".into(),
-        7 => "SEFERE BAŞLA‹Birinci Çağ, dört cephe".into(),
+        7 => "SEFERE BAŞLA‹her seferde yeni bir gök haritası".into(),
         8 if crate::store::exists() => "Kaldığın yerden sürdür".into(),
         8 => return None,
         9 => "Bir kahve ısmarla‹buymeacoffee.com/padrosum".into(),
@@ -306,7 +306,13 @@ pub fn input(
                 let base = m.setup;
                 game.reset(base, mode);
                 game.base = base;
-                game.campaign = Some(Campaign::new(base.seed));
+                // her sefer yeni bir harita: tohum saatten (çekimde menünün tohumu)
+                let seed = if std::env::var_os("EW_SHOT").is_some() {
+                    base.seed
+                } else {
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64 % 100_000).unwrap_or(base.seed)
+                };
+                game.campaign = Some(Campaign::new(seed));
                 crate::sefer::prepare(&mut game);
                 crate::store::write(&game);
                 *screen = Screen::Campaign;

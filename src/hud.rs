@@ -386,7 +386,8 @@ pub fn update(
     let side_line = format!("{}{}", lang::side(b.active), if you { " · senin sıran" } else { "" });
     put(&mut texts.p1(), side_line, side_text(b.active));
     let throne = if b.throne().is_some() { format!(" · İsyan tahtta {}/3", b.hold[Side::Rebel.index()]) } else { String::new() };
-    put(&mut texts.p2(), format!("{}{throne}", lang::front(b.setup.front)), DIM);
+    let region = game.campaign.as_ref().and_then(|c| c.pending.map(|p| format!("{} · ", c.map.regions[p].name))).unwrap_or_default();
+    put(&mut texts.p2(), format!("{region}{}{throne}", lang::front(b.setup.front)), DIM);
     put(&mut texts.p3(), if b.blood_moon { "KIZIL AY".into() } else { String::new() }, BLOOD);
 
     // fiş: seçili birlik, yoksa imlecin altındaki birlik ya da karo

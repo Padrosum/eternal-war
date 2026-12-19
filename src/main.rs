@@ -16,6 +16,7 @@ mod hud;
 mod lang;
 mod menu;
 mod fx;
+mod harita;
 mod ps2;
 mod sefer;
 mod sim;

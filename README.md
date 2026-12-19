@@ -27,17 +27,18 @@ başsız üretilir.
 
 ## Birinci Çağ seferi
 
-Menüde **SEFERE BAŞLA**: dört cephe sırayla (Meclis, Bahçe, Kan Gölleri, Gölge
-Kıyısı). Cepheler birbirine bağlıdır:
+Menüde **SEFERE BAŞLA**: her seferde göklerin haritası baştan üretilir (8–10
+bölge, kıyıları bulut boşluğuna açılan düzensiz kıtalar). Batıda Göksel Taht,
+doğuda Kara Taç; her bölgenin arazisi (bahçe, meclis, kan gölü, gölge) o
+bölgedeki savaşın haritasını belirler.
 
-- Kazanan taraf sonraki cepheye **+2 birlikle** girer.
-- Düşen komutan bir cephe **yetişemez**; Michael ve Lucifer düşse de döner ama
-  yaralı gelir. Yaralı komutan eksik canla gelir (cepheler arası 2 can iyileşir).
-- İsyana geçen melek (Azazel, Semyaza) **bir daha dönmez**; sonraki her cephede
-  Lucifer'in safındadır.
-
-Dört cepheden sonra üç son: Göksel Ordu üç ve üstü kazanırsa **Düşüş**, ikiye
-iki **Sonsuz Savaş**, isyan üç ve üstü kazanırsa **Gökler Bölündü**.
+- Taraflar sırayla saldırır (İsyan başlar): kendi toprağına komşu bir düşman
+  bölgesi seçilir, haritada tıklanarak. Saldıran kazanırsa bölgeyi alır.
+- Kazanan sonraki savaşa **+2 birlikle** girer; düşen komutan bir savaş
+  **yetişemez** (Michael ve Lucifer döner ama yaralı); yaralar taşınır.
+- İsyana geçen melek (Azazel, Semyaza) **bir daha dönmez**.
+- Başkenti düşen kaybeder. Düşmezse 10 savaştan sonra toprak farkına göre:
+  **Düşüş**, **Sonsuz Savaş** ya da **Gökler Bölündü**.
 
 ## Kayıt
 
