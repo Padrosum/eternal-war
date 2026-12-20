@@ -3,10 +3,10 @@
 //! önizlemeyi yeniden kurar.
 
 use bevy::prelude::*;
-use bevy::ui::RelativeCursorPosition;
+use bevy::ui::{BackgroundGradient, ColorStop, LinearGradient, RelativeCursorPosition};
 
 use crate::board::HEAVEN_GOLD;
-use crate::hud::{Art, BONE, DIM, Fonts, bg, font, hint_rows};
+use crate::hud::{Art, BONE, DIM, Fonts, font, hint_rows};
 use crate::lang;
 use crate::sim::battle::{ArmySize, Front, Setup};
 use crate::sim::campaign::Campaign;
@@ -80,6 +80,11 @@ pub struct MenuKey;
 pub struct MenuValue;
 #[derive(Component)]
 pub struct MenuLore;
+#[derive(Component)]
+pub struct MenuArt;
+
+/// `assets/ui/shattered-heaven.png` en/boy oranı (1672×941).
+const ART_ASPECT: f32 = 1672.0 / 941.0;
 
 fn mode_name(m: Mode) -> &'static str {
     match m {
@@ -151,7 +156,7 @@ fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
     })
 }
 
-pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
+pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, assets: Res<AssetServer>) {
     let f = &*fonts;
     commands
         .spawn((
@@ -165,21 +170,54 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
             GlobalZIndex(10),
         ))
         .with_children(|root| {
+            // Arka plan: yüksekliğe göre ölçeklenir, sağa yaslanır; pencere oranı
+            // değişince esnemez, yalnız sol (karanlık) kenardan kırpılır.
+            root.spawn((
+                ImageNode::new(assets.load("ui/shattered-heaven.png")),
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: Val::Px(0.0),
+                    bottom: Val::Px(0.0),
+                    height: Val::Percent(100.0),
+                    aspect_ratio: Some(ART_ASPECT),
+                    ..default()
+                },
+                MenuArt,
+            ));
+            // Menü sütununun arkasında soldan sağa solan koyu perde: metin
+            // meleğin kanadı üstüne gelse de okunur.
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    width: Val::Px(700.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                BackgroundGradient(vec![
+                    LinearGradient::to_right(vec![
+                        ColorStop::new(Color::srgba(0.02, 0.015, 0.02, 0.94), Val::Px(0.0)),
+                        ColorStop::new(Color::srgba(0.02, 0.015, 0.02, 0.86), Val::Px(420.0)),
+                        ColorStop::new(Color::srgba(0.02, 0.015, 0.02, 0.0), Val::Px(700.0)),
+                    ])
+                    .into(),
+                ]),
+            ));
             root.spawn((Node {
-                width: Val::Px(560.0),
+                width: Val::Px(540.0),
                 height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 padding: UiRect::axes(Val::Px(48.0), Val::Px(32.0)),
-                row_gap: Val::Px(6.0),
+                row_gap: Val::Px(3.0),
                 ..default()
             },))
                 .with_children(|p| {
-                    p.spawn(bg(&art.card, 14.0));
-                    p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), crate::hud::shadow()));
+
+                    p.spawn((Text::new(lang::TITLE), font(&f.display, 34.0), TextColor(BONE), crate::hud::shadow()));
                     p.spawn((
                         Text::new(lang::SUBTITLE),
-                        font(&f.display, 30.0),
+                        font(&f.display, 54.0),
                         TextColor(HEAVEN_GOLD),
                         crate::hud::shadow(),
                     ));
@@ -614,10 +652,12 @@ pub fn input(
 }
 
 pub fn show(
+    time: Res<Time>,
     m: Res<MenuState>,
     game: Res<Game>,
     screen: Res<Screen>,
     mut root: Query<&mut Visibility, With<MenuRoot>>,
+    mut art: Query<&mut Node, (With<MenuArt>, Without<MenuRow>)>,
     mut rows: Query<(&MenuRow, &Children, &mut BackgroundColor, &mut BorderColor, &mut Node)>,
     mut texts: Query<(&mut Text, &mut TextColor, Has<MenuValue>), (Without<MenuLore>, Or<(With<MenuKey>, With<MenuValue>)>)>,
     mut lore: Query<&mut Text, With<MenuLore>>,
@@ -632,6 +672,11 @@ pub fn show(
     if !on {
         return;
     }
+    // Arka plan çok yavaş "nefes alır": %100 ↔ %104, sağ-alt köşeye sabit.
+    let breath = 102.0 + 2.0 * (time.elapsed_secs() * 0.18).sin();
+    for mut n in &mut art {
+        n.height = Val::Percent(breath);
+    }
     for (row, children, mut bg, mut border, mut node) in &mut rows {
         let text = row_text(&m, row.0, &game);
         let want_display = if text.is_some() { Display::Flex } else { Display::None };
@@ -639,7 +684,7 @@ pub fn show(
             node.display = want_display;
         }
         let sel = row.0 == m.cursor;
-        bg.0 = if sel { Color::srgba(0.0, 0.0, 0.0, 0.35) } else { Color::NONE };
+        bg.0 = if sel { Color::srgba(0.35, 0.20, 0.04, 0.32 + 0.10 * (time.elapsed_secs() * 2.2).sin()) } else { Color::NONE };
         *border = BorderColor::all(if sel { HEAVEN_GOLD } else { Color::NONE });
         for c in children.iter() {
             if let Ok((mut t, mut col, is_value)) = texts.get_mut(c) {
@@ -647,7 +692,7 @@ pub fn show(
                 let (k, v) = match full.find('‹') {
                     Some(i) => (
                         full[..i].to_string(),
-                        full[i..].trim_start_matches(|c| c == '‹' && row.0 >= ROW_CAMPAIGN).to_string(),
+                        full[i..].trim_start_matches(|c| c == '‹' && row.0 >= ROW_BATTLE).to_string(),
                     ),
                     None => (full.clone(), String::new()),
                 };
