@@ -14,6 +14,10 @@ modundan, anlatıcı yerel Kokoro-82M; yeniden üretmek için [trailer/README.md
 
 ![Savaş](docs/savas.png)
 
+## Yeni görevler
+
+Menüde **M** görevleri, **2** İkinci Çağ’ı, **J** ordu kurmayı, **Y** haftalık mücadeleyi ve **P** son savaşın tekrarını açar. [Kontroller, savaş meclisi ve yerel ağ düellosu](docs/sonrasi.md).
+
 ## Oynanış
 
 - **Taraf:** Göksel Ordu (Michael), İsyan (Lucifer), iki oyuncu tek ekran ya da
@@ -84,8 +88,8 @@ Menüde **T** öğretici savaş açar. **H** dört ders arasında ilerler. Öğr
 Oyun her tur sonunda, menüye dönerken ve her cephe bitince kendini kaydeder;
 menüde **Kaldığın yerden sürdür** kaldığın yere döner. Kayıt, savaşın kurulumu
 ve oynanan hamlelerdir: kurallar deterministik olduğundan aynı zarlarla aynı
-savaş yeniden kurulur. Dosya `~/.local/share/eternal-war/kayit-v4-N.txt`
-(Windows'ta `%APPDATA%\eternal-war\kayit-v4-N.txt`); N seçilen yuvanın numarasıdır. Eski kayit.txt korunur ve v0.1 ile açılır. Yeni oyun seçili yuvadaki kaydın
+savaş yeniden kurulur. Dosya `~/.local/share/eternal-war/kayit-v5-N.txt`
+(Windows'ta `%APPDATA%\eternal-war\kayit-v5-N.txt`); N seçilen yuvanın numarasıdır. Eski kayit.txt korunur ve v0.1 ile açılır. Yeni oyun seçili yuvadaki kaydın
 üstüne yazılır. `EW_NOSAVE=1` kaydı kapatır.
 
 ## Atmosfer

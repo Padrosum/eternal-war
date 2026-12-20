@@ -8,6 +8,7 @@ use super::units::{Ability, Side};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Command { unit: u32, target: u32 },
     Deploy { unit: u32, to: Hex },
     Skill { unit: u32, to: Hex },
     Move { unit: u32, to: Hex },
@@ -24,7 +25,10 @@ fn positions(b: &Battle, u: &Unit) -> Vec<Hex> {
 }
 
 fn exposure(b: &Battle, side: Side, at: Hex, except: u32) -> usize {
-    at.neighbors().iter().filter(|n| b.unit_at(**n).is_some_and(|o| o.side != side && o.id != except)).count()
+    at.neighbors()
+        .iter()
+        .filter(|n| b.unit_at(**n).is_some_and(|o| o.side != side && o.id != except))
+        .count()
 }
 
 fn attack_score(b: &Battle, u: &Unit, at: Hex, e: &Unit) -> f32 {
@@ -63,7 +67,14 @@ fn attack_score(b: &Battle, u: &Unit, at: Hex, e: &Unit) -> f32 {
 
 /// Birliğin yürümek istediği yer: taht (yakınsa ya da tutuluyorsa), yoksa en yakın düşman.
 fn goal(b: &Battle, u: &Unit) -> Option<Hex> {
-    let enemy = b.alive(u.side.other()).min_by_key(|e| (e.hex.distance(u.hex), e.id)).map(|e| e.hex);
+    if let Some(h) = b.order_goal(u.id) {
+        return Some(h);
+    }
+    let enemy = b
+        .alive(u.side.other())
+        .filter(|e| b.visible(u.side, e))
+        .min_by_key(|e| (e.hex.distance(u.hex), e.id))
+        .map(|e| e.hex);
     if let Some(t) = b.throne()
         && !u.kind.is_leader()
         && b.unit_at(t).is_none_or(|o| o.side != u.side)
@@ -81,11 +92,15 @@ fn goal(b: &Battle, u: &Unit) -> Option<Hex> {
             });
             let (cx, cz) = (x / mates.len() as f32, z / mates.len() as f32);
             // komutan ordunun iki karo gerisinde, kendi kıyısına doğru durur
-            let back = if u.kind.is_leader() { if u.side == Side::Heaven { -2.0 * SQRT3 } else { 2.0 * SQRT3 } } else { 0.0 };
+            let back = if u.kind.is_leader() {
+                if u.side == Side::Heaven { -2.0 * SQRT3 } else { 2.0 * SQRT3 }
+            } else {
+                0.0
+            };
             return Some(Hex::from_world(cx + back, cz));
         }
     }
-    enemy
+    enemy.or_else(|| b.setup.fog.then_some(Hex::from_offset(b.cols / 2, b.rows / 2)))
 }
 
 pub fn next_action(b: &Battle) -> Action {
@@ -97,9 +112,30 @@ pub fn next_action(b: &Battle) -> Action {
     // menzilliler önce atar, komutanlar en son yürür
     units.sort_by_key(|u| (u.kind.is_leader(), u.kind.stats().range == 1, u.id));
 
+    if side == Side::Heaven
+        && let Some(u) = units.iter().find(|u| u.doubt >= 3)
+    {
+        return Action::Command { unit: u.id, target: u.id };
+    }
+    for u in units.iter().filter(|u| !u.moved) {
+        if let Some(g) = b.order_goal(u.id)
+            && let Some(&to) = b
+                .reachable(u.id)
+                .keys()
+                .filter(|h| h.distance(g) < u.hex.distance(g))
+                .min_by_key(|h| h.distance(g))
+        {
+            return Action::Move { unit: u.id, to };
+        }
+    }
     if b.setup.level == 2 {
         for u in units.iter().filter(|u| !u.moved && u.hp <= 2 && exposure(b, side, u.hex, 0) > 0) {
-            if let Some(&to) = b.reachable(u.id).keys().filter(|h| exposure(b, side, **h, 0) == 0).min_by_key(|h| h.distance(u.hex)) {
+            if let Some(&to) = b
+                .reachable(u.id)
+                .keys()
+                .filter(|h| exposure(b, side, **h, 0) == 0)
+                .min_by_key(|h| h.distance(u.hex))
+            {
                 return Action::Move { unit: u.id, to };
             }
         }
@@ -110,8 +146,11 @@ pub fn next_action(b: &Battle) -> Action {
                 && u.kind == super::units::Kind::Gabriel
                 && !u.moved
                 && let Some(g) = goal(b, u)
-                && let Some(&to) =
-                    b.map.keys().filter(|h| b.valid_skill(u.id, **h) && h.distance(g) + 3 < u.hex.distance(g)).min_by_key(|h| h.distance(g))
+                && let Some(&to) = b
+                    .map
+                    .keys()
+                    .filter(|h| b.valid_skill(u.id, **h) && h.distance(g) + 3 < u.hex.distance(g))
+                    .min_by_key(|h| h.distance(g))
             {
                 return Action::Skill { unit: u.id, to };
             }
@@ -131,7 +170,7 @@ pub fn next_action(b: &Battle) -> Action {
     for u in &units {
         for at in positions(b, u) {
             for e in b.alive(side.other()) {
-                if !b.in_range(u, at, e.hex) {
+                if !b.visible(side, e) || !b.in_range(u, at, e.hex) {
                     continue;
                 }
                 let s = attack_score(b, u, at, e);
@@ -145,7 +184,11 @@ pub fn next_action(b: &Battle) -> Action {
         && score > 2.0
     {
         let u = b.unit(id).expect("birlik");
-        return if at == u.hex { Action::Attack { unit: id, target } } else { Action::Move { unit: id, to: at } };
+        return if at == u.hex {
+            Action::Attack { unit: id, target }
+        } else {
+            Action::Move { unit: id, to: at }
+        };
     }
 
     // 2) ilerleyiş: hedefe yaklaştıran en iyi karo
@@ -163,7 +206,10 @@ pub fn next_action(b: &Battle) -> Action {
         };
         let here = rate(u.hex);
         let reach = b.reachable(u.id);
-        if let Some((h, s)) = reach.keys().map(|h| (*h, rate(*h))).min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+        if let Some((h, s)) = reach
+            .keys()
+            .map(|h| (*h, rate(*h)))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
             && s < here - 0.5
         {
             return Action::Move { unit: u.id, to: h };
@@ -182,6 +228,7 @@ pub fn play_turn(b: &mut Battle) {
             Action::Attack { unit, target } => {
                 assert!(b.attack(unit, target).is_some(), "YZ geçersiz saldırı seçti: {unit} → {target}");
             }
+            Action::Command { unit, target } => assert!(b.command(unit, target)),
             Action::Deploy { unit, to } => assert!(b.deploy(unit, to)),
             Action::Skill { unit, to } => assert!(b.cast(unit, to)),
             Action::EndTurn => break,
@@ -201,7 +248,12 @@ mod tests {
         let mut wins = [0u32; 2];
         let mut rounds = 0;
         for seed in 0..games {
-            let mut b = Battle::new(Setup { front, size, seed: seed * 7919 + 3, ..Setup::default() });
+            let mut b = Battle::new(Setup {
+                front,
+                size,
+                seed: seed * 7919 + 3,
+                ..Setup::default()
+            });
             for _ in 0..200 {
                 if b.winner.is_some() {
                     break;
@@ -230,7 +282,12 @@ mod tests {
             for size in [ArmySize::Small, ArmySize::Medium, ArmySize::Large] {
                 let n = 60;
                 let (wins, rounds) = tally(front, size, n);
-                println!("{front:?} {size:?}: Göksel {} / İsyan {}, ort. {:.1} tur", wins[0], wins[1], rounds as f32 / n as f32);
+                println!(
+                    "{front:?} {size:?}: Göksel {} / İsyan {}, ort. {:.1} tur",
+                    wins[0],
+                    wins[1],
+                    rounds as f32 / n as f32
+                );
             }
         }
     }
@@ -247,7 +304,12 @@ mod probe {
         let mut reasons = std::collections::BTreeMap::new();
         let mut defect = 0;
         for seed in 0..60u64 {
-            let mut b = Battle::new(Setup { front: Front::Council, size: ArmySize::Medium, seed: seed * 7919 + 3, ..Setup::default() });
+            let mut b = Battle::new(Setup {
+                front: Front::Council,
+                size: ArmySize::Medium,
+                seed: seed * 7919 + 3,
+                ..Setup::default()
+            });
             for _ in 0..200 {
                 if b.winner.is_some() {
                     break;

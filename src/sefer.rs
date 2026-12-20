@@ -49,7 +49,11 @@ const INFO_NOTES: u8 = 5;
 pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut images: ResMut<Assets<Image>>) {
     let f = &*fonts;
     let mut img = Image::new_fill(
-        Extent3d { width: harita::W as u32, height: harita::H as u32, depth_or_array_layers: 1 },
+        Extent3d {
+            width: harita::W as u32,
+            height: harita::H as u32,
+            depth_or_array_layers: 1,
+        },
         TextureDimension::D2,
         &[200, 180, 140, 255],
         TextureFormat::Rgba8UnormSrgb,
@@ -60,7 +64,12 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
     let text = |i: u8, face: &Handle<Font>, px: f32, c: Color| (Text::new(""), font(face, px), TextColor(c), Info(i));
     commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
             Visibility::Hidden,
             SeferRoot,
             GlobalZIndex(10),
@@ -86,7 +95,13 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
                     shadow(),
                 ));
                 p.spawn(text(INFO_SCORE, &f.bold, 15.0, DIM));
-                p.spawn((text(INFO_TURN, &f.bold, 18.0, BONE), Node { margin: UiRect::top(Val::Px(10.0)), ..default() }));
+                p.spawn((
+                    text(INFO_TURN, &f.bold, 18.0, BONE),
+                    Node {
+                        margin: UiRect::top(Val::Px(10.0)),
+                        ..default()
+                    },
+                ));
                 // hedef ya da son: parşömen fiş
                 p.spawn(Node {
                     flex_direction: FlexDirection::Column,
@@ -101,7 +116,13 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
                     c.spawn(text(INFO_TARGET, &f.bold, 14.0, crate::hud::INK));
                     c.spawn(text(INFO_TARGET_BODY, &f.regular, 14.0, crate::hud::INK));
                 });
-                p.spawn((text(INFO_NOTES, &f.regular, 14.0, BONE), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+                p.spawn((
+                    text(INFO_NOTES, &f.regular, 14.0, BONE),
+                    Node {
+                        margin: UiRect::top(Val::Px(8.0)),
+                        ..default()
+                    },
+                ));
                 p.spawn(Node { flex_grow: 1.0, ..default() });
                 p.spawn(Node::default()).with_children(|h| {
                     hint_rows(
@@ -136,7 +157,12 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
                 ));
             });
         });
-    commands.insert_resource(MapArt { image, key: None, labels_for: None, hover: None });
+    commands.insert_resource(MapArt {
+        image,
+        key: None,
+        labels_for: None,
+        hover: None,
+    });
 }
 
 /// Sıradaki savaşın önizlemesini kurar (savaş başlamamış).
@@ -177,6 +203,10 @@ pub fn after_battle(mut game: ResMut<Game>) {
         return;
     }
     game.recorded = true;
+    if game.duel.is_some() || game.playback.is_some() {
+        return;
+    }
+    crate::store::archive(&game);
     let battle = game.battle.clone();
     if let Some(c) = game.campaign.as_mut() {
         c.record(&battle);
@@ -185,6 +215,10 @@ pub fn after_battle(mut game: ResMut<Game>) {
             store::unlock(award);
         }
         store::write(&game);
+    } else if let Some(s) = battle.next_chapter() {
+        let mut next = Game::new(s, game.mode);
+        next.started = true;
+        store::write(&next);
     } else if game.lesson.is_none() {
         store::clear();
     }
@@ -212,6 +246,74 @@ pub fn input(
         *screen = Screen::Menu;
         return;
     };
+    if c.ending().is_some() && keys.just_pressed(KeyCode::Digit2) {
+        let mut setup = game.base;
+        setup.chapter = 1;
+        setup.mission = crate::sim::orders::Mission::Gate;
+        (setup.renown, setup.rivals) = c.council();
+        setup.front = crate::sim::battle::Front::Garden;
+        setup.seed = c.seed;
+        setup.veterans = c.veterans;
+        setup.carry = c.carry;
+        setup.carry.absent = 0;
+        let mode = game.mode;
+        game.reset(setup, mode);
+        game.started = true;
+        *screen = Screen::Battle;
+        return;
+    }
+    if c.ending().is_none() {
+        let side = if matches!(game.mode, crate::Mode::Play(Side::Rebel)) {
+            Side::Rebel
+        } else {
+            Side::Heaven
+        };
+        if keys.just_pressed(KeyCode::Tab) {
+            let start = game.officer.map_or(0, |i| i + 1);
+            game.officer = crate::sim::units::Kind::ALL
+                .iter()
+                .enumerate()
+                .skip(start)
+                .find(|(_, k)| {
+                    k.stats().hero
+                        && if crate::sim::battle::Carry::has(c.carry.fallen, **k) {
+                            side == Side::Rebel
+                        } else {
+                            k.native_side() == side
+                        }
+                })
+                .map(|(i, _)| i);
+            return;
+        }
+        if let Some(i) = game.officer {
+            if keys.just_pressed(KeyCode::KeyU) {
+                game.base.schools[i] = (game.base.schools[i] + 1) % 4;
+            } else if keys.just_pressed(KeyCode::KeyI) {
+                let available = match c.council().0[side.index()] {
+                    0 => 0,
+                    1 => 1,
+                    _ => 3,
+                };
+                game.base.gear[i] = (game.base.gear[i] + 1) % (available + 1);
+            } else if keys.just_pressed(KeyCode::Backspace) {
+                game.officer = None;
+                return;
+            } else if keys.just_pressed(KeyCode::Enter) {
+                game.officer = None;
+            } else {
+                return;
+            }
+            store::write(&game);
+            return;
+        }
+    }
+    if c.ending().is_none() && keys.just_pressed(KeyCode::KeyU) {
+        let side = if matches!(game.mode, crate::Mode::Play(Side::Rebel)) { 1 } else { 0 };
+        game.base.path = 1 + game.base.path % 3 + side * 3;
+        prepare(&mut game);
+        store::write(&game);
+        return;
+    }
     if c.ending().is_none() && keys.just_pressed(KeyCode::KeyV) {
         c.choice = !c.choice;
         game.campaign = Some(c.clone());
@@ -222,7 +324,11 @@ pub fn input(
         game.campaign = Some(c.clone());
     }
     // imlecin altındaki bölge
-    art.hover = map.iter().filter(|r| r.cursor_over()).find_map(|r| r.normalized).and_then(|p| c.map.region_at(p.x + 0.5, p.y + 0.5));
+    art.hover = map
+        .iter()
+        .filter(|r| r.cursor_over())
+        .find_map(|r| r.normalized)
+        .and_then(|p| c.map.region_at(p.x + 0.5, p.y + 0.5));
     if c.ending().is_some() {
         if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
             // sefer bitti: kayıt silinir, menüye dönülür
@@ -264,7 +370,13 @@ pub fn input(
     let r = &c.map.regions[region];
     banner.show(
         r.name.to_uppercase(),
-        localized!("{} saldırıyor · {}\n{}", "{} attacks · {}\n{}", lang::side(c.turn), lang::front(r.front), lang::front_lore(r.front)),
+        localized!(
+            "{} saldırıyor · {}\n{}",
+            "{} attacks · {}\n{}",
+            lang::side(c.turn),
+            lang::front(r.front),
+            lang::front_lore(r.front)
+        ),
         crate::board::side_color(c.turn),
         4.0,
     );
@@ -359,7 +471,11 @@ pub fn show(
         if c.pending == Some(l.0) && c.ending().is_none() {
             sub = localized!("HEDEF · {sub}", "TARGET · {sub}");
         }
-        let name_c = if c.pending == Some(l.0) && c.ending().is_none() { HEAVEN_GOLD.mix(&BONE, 0.2) } else { side_text(r.owner) };
+        let name_c = if c.pending == Some(l.0) && c.ending().is_none() {
+            HEAVEN_GOLD.mix(&BONE, 0.2)
+        } else {
+            side_text(r.owner)
+        };
         for chip in kids.iter() {
             let Ok(parts) = chips.get(chip) else { continue };
             for part in parts.iter() {
@@ -392,14 +508,36 @@ pub fn show(
         MAX_STEPS,
         c.seed
     );
+    let school = match game.base.path {
+        1 | 4 => lang::tr("Muhafız", "Guardian"),
+        2 | 5 => lang::tr("Yargıç", "Judge"),
+        3 | 6 => lang::tr("Başkomutan", "Marshal"),
+        _ => lang::tr("Yol seç", "Choose path"),
+    };
+    let xp = c.council().0[usize::from(matches!(game.mode, crate::Mode::Play(Side::Rebel)))];
+    let score = if c.ending().is_some() {
+        format!("{score}\n2 · {}", lang::tr("İkinci Çağ — Tufan", "Second Age — Flood"))
+    } else {
+        format!("{score}\nU · {school} · XP {xp} · Tab")
+    };
     let (turn, turn_c) = match c.ending() {
         Some(_) => (lang::tr("Sefer bitti.", "Campaign ended.").to_string(), BONE),
         None if human => (
-            localized!("{} saldırıyor ({}): haritadan bir hedef seç.", "{} attacks ({}). Select a target.", lang::side(c.turn), you(c.turn)),
+            localized!(
+                "{} saldırıyor ({}): haritadan bir hedef seç.",
+                "{} attacks ({}). Select a target.",
+                lang::side(c.turn),
+                you(c.turn)
+            ),
             side_text(c.turn),
         ),
         None => (
-            localized!("{} saldırıyor ({}). Savunmaya hazırlan.", "{} attacks ({}). Prepare to defend.", lang::side(c.turn), you(c.turn)),
+            localized!(
+                "{} saldırıyor ({}). Savunmaya hazırlan.",
+                "{} attacks ({}). Prepare to defend.",
+                lang::side(c.turn),
+                you(c.turn)
+            ),
             side_text(c.turn),
         ),
     };
@@ -431,7 +569,11 @@ pub fn show(
                     "{} toprağı{}",
                     "{} territory{}",
                     lang::side(r.owner),
-                    if r.capital.is_some() { lang::tr(" · başkent", " · capital") } else { "" }
+                    if r.capital.is_some() {
+                        lang::tr(" · başkent", " · capital")
+                    } else {
+                        ""
+                    }
                 );
                 let state = if c.pending == Some(i) {
                     lang::tr("\n\nEnter: savaşa", "\n\nEnter · fight")
@@ -447,7 +589,12 @@ pub fn show(
                 (
                     r.name.to_string(),
                     ink,
-                    localized!("{owner} · {}\nEfendisi: {}", "{owner} · {}\nLord · {}", lang::front(r.front), lang::kind(r.lord)),
+                    localized!(
+                        "{owner} · {}\nEfendisi: {}",
+                        "{owner} · {}\nLord · {}",
+                        lang::front(r.front),
+                        lang::kind(r.lord)
+                    ),
                     format!(
                         "{}\n{}\nV · {}{}",
                         [
@@ -476,17 +623,58 @@ pub fn show(
             None => (String::new(), crate::hud::INK, String::new(), String::new()),
         },
     };
-    let notes = if c.ending().is_some() && c.page > 0 {
+    let notes = if let Some(i) = game.officer.filter(|_| c.ending().is_none()) {
+        let k = crate::sim::units::Kind::ALL[i];
+        let path = [
+            lang::tr("Ordu yolu", "Army path"),
+            lang::tr("Muhafız", "Guardian"),
+            lang::tr("Yargıç", "Judge"),
+            lang::tr("Başkomutan", "Marshal"),
+        ][game.base.schools[i] as usize];
+        let gear = [
+            lang::tr("Boş", "Empty"),
+            lang::tr("Kutsal kılıç +1", "Holy blade +1"),
+            lang::tr("Lanetli balta +2 / -1", "Cursed axe +2 / -1"),
+            lang::tr("Protez · yaralı +2", "Prosthesis · wounded +2"),
+        ][game.base.gear[i] as usize];
+        let rank = 1 + u8::from(crate::sim::battle::Carry::has(c.veterans, k)) + u8::from(xp >= 5);
+        let rivals = c.council().1[usize::from(matches!(game.mode, crate::Mode::Play(Side::Rebel)))];
+        let names = crate::sim::units::Kind::ALL
+            .iter()
+            .filter(|o| crate::sim::battle::Carry::has(rivals, **o))
+            .take(2)
+            .map(|o| lang::kind(*o))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "Tab · {} · {rank}/3\nU · {path}\nI · {gear} (1/2 XP)\n{} · {}\n{} · {names}\nEnter · {}",
+            lang::kind(k),
+            lang::tr("Yara", "Wounds"),
+            c.carry.wounds[i],
+            lang::tr("Rövanş", "Rivals"),
+            lang::tr("Kapat", "Close")
+        )
+    } else if c.ending().is_some() && c.page > 0 {
         c.history
             .iter()
             .skip((c.page - 1) * 6)
             .take(6)
             .filter_map(|line| {
                 let h = line.starts_with("x ");
-                let v = line.trim_start_matches("x ").split_whitespace().map(str::parse::<usize>).collect::<Result<Vec<_>, _>>().ok()?;
+                let v = line
+                    .trim_start_matches("x ")
+                    .split_whitespace()
+                    .map(str::parse::<usize>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()?;
                 let [a, b, d] = v[..] else { return None };
                 if !h {
-                    return Some(format!("{}. {} · {}", d, c.map.regions.get(a)?.name, lang::side(if b == 0 { Side::Heaven } else { Side::Rebel })));
+                    return Some(format!(
+                        "{}. {} · {}",
+                        d,
+                        c.map.regions.get(a)?.name,
+                        lang::side(if b == 0 { Side::Heaven } else { Side::Rebel })
+                    ));
                 }
                 let who = lang::kind(*crate::sim::units::Kind::ALL.get(b)?);
                 Some(if d == 99 {

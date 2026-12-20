@@ -59,11 +59,18 @@ impl Art {
 }
 
 pub fn font(face: &Handle<Font>, px: f32) -> TextFont {
-    TextFont { font: face.clone().into(), font_size: FontSize::Px(px), ..default() }
+    TextFont {
+        font: face.clone().into(),
+        font_size: FontSize::Px(px),
+        ..default()
+    }
 }
 
 pub fn shadow() -> TextShadow {
-    TextShadow { offset: Vec2::splat(2.0), color: SHADOW }
+    TextShadow {
+        offset: Vec2::splat(2.0),
+        color: SHADOW,
+    }
 }
 
 pub fn sliced(image: &Handle<Image>, border: f32) -> ImageNode {
@@ -79,7 +86,14 @@ pub fn sliced(image: &Handle<Image>, border: f32) -> ImageNode {
 /// konsa Bevy kutuyu resmin boyunda ölçer, dolgu ve içerik yok sayılır.
 pub fn bg(image: &Handle<Image>, border: f32) -> impl Bundle {
     (
-        Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), ..default() },
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            top: Val::Px(0.0),
+            bottom: Val::Px(0.0),
+            ..default()
+        },
         sliced(image, border),
     )
 }
@@ -97,24 +111,46 @@ pub fn keycap(art: &Art, fonts: &Fonts, label: &str) -> impl Bundle {
         },
         children![
             bg(&art.keycap, 6.0),
-            (Text::new(label.to_string()), crate::options::Hint(label.to_string()), font(&fonts.bold, 13.0), TextColor(INK))
+            (
+                Text::new(label.to_string()),
+                crate::options::Hint(label.to_string()),
+                font(&fonts.bold, 13.0),
+                TextColor(INK)
+            )
         ],
     )
 }
 
 pub fn row(gap: f32) -> Node {
-    Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(gap), ..default() }
+    Node {
+        flex_direction: FlexDirection::Row,
+        align_items: AlignItems::Center,
+        column_gap: Val::Px(gap),
+        ..default()
+    }
 }
 
 /// Tuş ipuçları: her satırda [tuş] fiil çiftleri, sağa yaslı.
 pub fn hint_rows(p: &mut ChildSpawnerCommands, art: &Art, f: &Fonts, lines: &[&[(&str, &str)]], align: AlignItems) {
-    p.spawn(Node { flex_direction: FlexDirection::Column, align_items: align, row_gap: Val::Px(6.0), ..default() }).with_children(|col| {
+    p.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        align_items: align,
+        row_gap: Val::Px(6.0),
+        ..default()
+    })
+    .with_children(|col| {
         for line in lines {
             col.spawn(row(12.0)).with_children(|r| {
                 for (key, verb) in line.iter() {
                     r.spawn(row(6.0)).with_children(|k| {
                         k.spawn(keycap(art, f, key));
-                        k.spawn((Text::new(*verb), crate::options::Hint(verb.to_string()), font(&f.regular, 15.0), TextColor(BONE), shadow()));
+                        k.spawn((
+                            Text::new(*verb),
+                            crate::options::Hint(verb.to_string()),
+                            font(&f.regular, 15.0),
+                            TextColor(BONE),
+                            shadow(),
+                        ));
                     });
                 }
             });
@@ -171,7 +207,10 @@ pub struct LabelReady;
 
 pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let img = |path: &str| -> Handle<Image> {
-        assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.sampler = ImageSampler::nearest()).load(format!("ui/{path}.png"))
+        assets
+            .load_builder()
+            .with_settings(|s: &mut ImageLoaderSettings| s.sampler = ImageSampler::nearest())
+            .load(format!("ui/{path}.png"))
     };
     let fonts = Fonts {
         display: assets.load("fonts/NotoSerifDisplay-Black.ttf"),
@@ -196,32 +235,49 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         bottom: b.map(Val::Px).unwrap_or(Val::Auto),
         ..default()
     };
-    let plank = |n: Node| Node { padding: UiRect::axes(Val::Px(18.0), Val::Px(12.0)), ..n };
+    let plank = |n: Node| Node {
+        padding: UiRect::axes(Val::Px(18.0), Val::Px(12.0)),
+        ..n
+    };
 
     // birlik etiketleri HUD'un altında, kendi katmanlarında; ekranda aşağıdaki
     // (kameraya yakın) birliğin etiketi üstte durur
     commands.spawn((
-        Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ..default()
+        },
         GlobalZIndex(3),
         LabelLayer,
     ));
 
     commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
             HudRoot,
             GlobalZIndex(5),
         ))
         .with_children(|root| {
             // üst levha
-            root.spawn(plank(Node { column_gap: Val::Px(18.0), align_items: AlignItems::Center, ..abs(Some(16.0), None, Some(14.0), None) }))
-                .with_children(|p| {
-                    p.spawn(bg(&art.plank, 14.0));
-                    p.spawn((Text::new(""), font(&f.display, 24.0), TextColor(BONE), TopRound));
-                    p.spawn((Text::new(""), font(&f.bold, 20.0), TextColor(HEAVEN_GOLD), TopSide));
-                    p.spawn((Text::new(""), font(&f.regular, 17.0), TextColor(DIM), TopFront));
-                    p.spawn((Text::new(""), font(&f.bold, 17.0), TextColor(BLOOD), TopMoon));
-                });
+            root.spawn(plank(Node {
+                column_gap: Val::Px(18.0),
+                align_items: AlignItems::Center,
+                ..abs(Some(16.0), None, Some(14.0), None)
+            }))
+            .with_children(|p| {
+                p.spawn(bg(&art.plank, 14.0));
+                p.spawn((Text::new(""), font(&f.display, 24.0), TextColor(BONE), TopRound));
+                p.spawn((Text::new(""), font(&f.bold, 20.0), TextColor(HEAVEN_GOLD), TopSide));
+                p.spawn((Text::new(""), font(&f.regular, 17.0), TextColor(DIM), TopFront));
+                p.spawn((Text::new(""), font(&f.bold, 17.0), TextColor(BLOOD), TopMoon));
+            });
             // tuş ipuçları
             root.spawn(abs(None, Some(16.0), Some(16.0), None)).with_children(|p| {
                 hint_rows(
@@ -249,16 +305,27 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             .with_children(|p| {
                 p.spawn(bg(&art.parchment, 14.0));
                 p.spawn((
-                    Node { width: Val::Px(104.0), height: Val::Px(104.0), flex_shrink: 0.0, ..default() },
+                    Node {
+                        width: Val::Px(104.0),
+                        height: Val::Px(104.0),
+                        flex_shrink: 0.0,
+                        ..default()
+                    },
                     ImageNode::new(Handle::default()),
                     CardPortrait,
                 ));
-                p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), flex_grow: 1.0, flex_shrink: 1.0, ..default() })
-                    .with_children(|c| {
-                        c.spawn((Text::new(""), font(&f.display, 24.0), TextColor(INK), CardTitle));
-                        c.spawn((Text::new(""), font(&f.bold, 14.0), TextColor(INK), CardSub));
-                        c.spawn((Text::new(""), font(&f.regular, 15.0), TextColor(INK), CardBody));
-                    });
+                p.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(3.0),
+                    flex_grow: 1.0,
+                    flex_shrink: 1.0,
+                    ..default()
+                })
+                .with_children(|c| {
+                    c.spawn((Text::new(""), font(&f.display, 24.0), TextColor(INK), CardTitle));
+                    c.spawn((Text::new(""), font(&f.bold, 14.0), TextColor(INK), CardSub));
+                    c.spawn((Text::new(""), font(&f.regular, 15.0), TextColor(INK), CardBody));
+                });
             });
             // günlük ve turu bitir
             root.spawn(Node {
@@ -268,12 +335,17 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 ..abs(None, Some(16.0), None, Some(16.0))
             })
             .with_children(|p| {
-                p.spawn((plank(row(10.0)), RelativeCursorPosition::default(), EndTurnButton)).with_children(|b| {
-                    b.spawn(bg(&art.card, 14.0));
-                    b.spawn(keycap(&art, f, "Boşluk"));
-                    b.spawn((Text::new("TURU BİTİR"), font(&f.bold, 18.0), TextColor(BONE), EndTurnText));
-                });
-                p.spawn(plank(Node { width: Val::Px(420.0), ..default() })).with_children(|b| {
+                p.spawn((plank(row(10.0)), RelativeCursorPosition::default(), EndTurnButton))
+                    .with_children(|b| {
+                        b.spawn(bg(&art.card, 14.0));
+                        b.spawn(keycap(&art, f, "Boşluk"));
+                        b.spawn((Text::new("TURU BİTİR"), font(&f.bold, 18.0), TextColor(BONE), EndTurnText));
+                    });
+                p.spawn(plank(Node {
+                    width: Val::Px(420.0),
+                    ..default()
+                }))
+                .with_children(|b| {
                     b.spawn(bg(&art.plank, 14.0));
                     b.spawn((Text::new(""), font(&f.regular, 14.0), TextColor(BONE), LogText));
                 });
@@ -281,7 +353,10 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             // zar dökümü: iki levha zarların üstünde, karar ortada
             for r in 0..2u8 {
                 root.spawn((
-                    Node { padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)), ..abs(Some(0.0), None, Some(0.0), None) },
+                    Node {
+                        padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
+                        ..abs(Some(0.0), None, Some(0.0), None)
+                    },
                     Visibility::Hidden,
                     DiceLabel(r),
                 ))
@@ -296,7 +371,12 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 TextColor(BONE),
                 shadow(),
                 TextLayout::justify(Justify::Center),
-                Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), bottom: Val::Percent(43.0), ..default() },
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: Val::Percent(100.0),
+                    bottom: Val::Percent(43.0),
+                    ..default()
+                },
                 DiceVerdict,
             ));
             // büyük duyuru
@@ -310,8 +390,22 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 ..default()
             })
             .with_children(|p| {
-                p.spawn((Text::new(""), font(&f.display, 56.0), TextColor(BONE), shadow(), TextLayout::justify(Justify::Center), BannerText));
-                p.spawn((Text::new(""), font(&f.bold, 20.0), TextColor(BONE), shadow(), TextLayout::justify(Justify::Center), BannerSub));
+                p.spawn((
+                    Text::new(""),
+                    font(&f.display, 56.0),
+                    TextColor(BONE),
+                    shadow(),
+                    TextLayout::justify(Justify::Center),
+                    BannerText,
+                ));
+                p.spawn((
+                    Text::new(""),
+                    font(&f.bold, 20.0),
+                    TextColor(BONE),
+                    shadow(),
+                    TextLayout::justify(Justify::Center),
+                    BannerSub,
+                ));
             });
         });
     commands.insert_resource(fonts);
@@ -337,8 +431,11 @@ pub fn show(v: &mut Visibility, on: bool) {
 }
 
 fn roll_line(r: &Roll, title: &str, verb: &str) -> String {
-    let mods =
-        if r.mods.is_empty() { String::new() } else { format!("\n{}", r.mods.iter().map(|m| lang::modifier(*m)).collect::<Vec<_>>().join(" · ")) };
+    let mods = if r.mods.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", r.mods.iter().map(|m| lang::modifier(*m)).collect::<Vec<_>>().join(" · "))
+    };
     if lang::en() {
         return format!("{title} · {} dice, {}+ » {} {verb}{mods}", r.dice.len(), r.need, r.successes());
     }
@@ -383,29 +480,65 @@ pub fn update(
         return;
     }
     let b = &game.battle;
-    put(&mut texts.p0(), localized!("TUR {}/{}", "ROUND {}/{}", b.round, b.setup.max_rounds), BONE);
+    put(
+        &mut texts.p0(),
+        if b.setup.max_rounds == u32::MAX {
+            localized!("DALGA {}", "WAVE {}", b.round)
+        } else {
+            localized!("TUR {}/{}", "ROUND {}/{}", b.round, b.setup.max_rounds)
+        },
+        BONE,
+    );
     let you = game.human_turn();
-    let side_line = format!("{}{}", lang::side(b.active), if you { lang::tr(" · senin sıran", " · your turn") } else { "" });
+    let side_line = format!(
+        "{}{}",
+        lang::side(b.active),
+        if you { lang::tr(" · senin sıran", " · your turn") } else { "" }
+    );
     put(&mut texts.p1(), side_line, side_text(b.active));
-    let throne = if b.throne().is_some() {
+    let throne = if b.setup.mission != crate::sim::orders::Mission::Classic {
+        format!(" · {}", b.setup.mission.label(lang::en()))
+    } else if b.throne().is_some() {
         localized!(" · İsyan tahtta {}/3", " · Rebels on throne {}/3", b.hold[Side::Rebel.index()])
     } else {
         String::new()
     };
-    let region = game.campaign.as_ref().and_then(|c| c.pending.map(|p| format!("{} · ", c.map.regions[p].name))).unwrap_or_default();
+    let region = game
+        .campaign
+        .as_ref()
+        .and_then(|c| c.pending.map(|p| format!("{} · ", c.map.regions[p].name)))
+        .unwrap_or_default();
     put(&mut texts.p2(), format!("{region}{}{throne}", lang::front(b.setup.front)), DIM);
-    put(&mut texts.p3(), if b.blood_moon { lang::tr("KIZIL AY", "BLOOD MOON").into() } else { String::new() }, BLOOD);
+    put(
+        &mut texts.p3(),
+        if b.blood_moon {
+            lang::tr("KIZIL AY", "BLOOD MOON").into()
+        } else {
+            String::new()
+        },
+        BLOOD,
+    );
 
     // fiş: seçili birlik, yoksa imlecin altındaki birlik ya da karo
-    let focus = game.selected.and_then(|s| b.unit(s)).or_else(|| game.hover.and_then(|h| b.unit_at(h)));
+    let focus = game
+        .selected
+        .and_then(|s| b.unit(s))
+        .or_else(|| game.hover.and_then(|h| b.unit_at(h)))
+        .filter(|u| game.sees(u));
     // çekimde fişi görmek için: EW_SHOT_CARD=1 ilk sağ komutanı gösterir
     let focus = focus.or_else(|| crate::env::<u8>("EW_SHOT_CARD").and_then(|_| b.units.iter().find(|u| u.alive() && u.kind.stats().hero)));
     let (title, title_c, sub, body, face) = if let Some(u) = focus {
         let s = u.kind.stats();
+        let max_hp = s.hp
+            + if b.setup.second_age() && u.kind == crate::sim::units::Kind::RedDemon {
+                4
+            } else {
+                0
+            };
         let mut body = format!(
             "Can {}/{} · Saldırı {} · Savunma {} · Hareket {}{}",
             u.hp,
-            s.hp,
+            max_hp,
             s.atk,
             s.def,
             b.move_points(u),
@@ -418,7 +551,7 @@ pub fn update(
             body.push_str(&format!("\n{a}"));
         }
         if u.doubt > 0 {
-            body.push_str(&format!("\nŞüphe {}/4", u.doubt));
+            body.push_str(&format!("\nŞüphe {}/4 · V diren", u.doubt));
         }
         if let Some(t) = b.map.get(&u.hex) {
             body.push_str(&format!("\nZemin: {} ({})", lang::terrain(*t), lang::terrain_rule(*t)));
@@ -443,16 +576,28 @@ pub fn update(
                 && let Some(label) = crate::sim::battle::Battle::skill(u.kind)
             {
                 let ok = game.hover.is_some_and(|h| b.valid_skill(u.id, h));
-                body.push_str(&format!("\n{} · {label} {}", format!("{:?}", opts.skill()).replace("Key", ""), if ok { "✓" } else { "" }));
+                body.push_str(&format!(
+                    "\n{} · {label} {}",
+                    format!("{:?}", opts.skill()).replace("Key", ""),
+                    if ok { "✓" } else { "" }
+                ));
             }
         }
         if lang::en() {
-            body = format!("HP {}/{} · ATK {} · DEF {} · Move {} · Range {}", u.hp, s.hp, s.atk, s.def, b.move_points(u), s.range);
+            body = format!(
+                "HP {}/{} · ATK {} · DEF {} · Move {} · Range {}",
+                u.hp,
+                max_hp,
+                s.atk,
+                s.def,
+                b.move_points(u),
+                s.range
+            );
             if let Some(passive) = lang::ability(s.ability) {
                 body.push_str(&format!("\n{passive}"));
             }
             if u.doubt > 0 {
-                body.push_str(&format!("\nDoubt {}/4", u.doubt));
+                body.push_str(&format!("\nDoubt {}/4 · V resist", u.doubt));
             }
             if let Some(t) = b.map.get(&u.hex) {
                 body.push_str(&format!("\n{} · {}", lang::terrain(*t), lang::terrain_rule(*t)));
@@ -472,9 +617,15 @@ pub fn update(
             }
         }
         let sub = format!("{} · {}", lang::side(u.side), lang::epithet(u.kind));
-        (lang::kind(u.kind).to_string(), ink_of(u.side), sub, body, Some(u.kind))
+        (lang::unit_title(b, u.kind).to_string(), ink_of(u.side), sub, body, Some(u.kind))
     } else if let Some(t) = game.hover.and_then(|h| b.map.get(&h)) {
-        (lang::terrain(*t).to_string(), INK, lang::tr("Zemin", "Terrain").to_string(), lang::terrain_rule(*t).to_string(), None)
+        (
+            lang::terrain(*t).to_string(),
+            INK,
+            lang::tr("Zemin", "Terrain").to_string(),
+            lang::terrain_rule(*t).to_string(),
+            None,
+        )
     } else {
         (String::new(), INK, String::new(), String::new(), None)
     };
@@ -570,7 +721,11 @@ pub fn banner(game: Res<Game>, screen: Res<Screen>, banner: Res<Banner>, mut ban
         return;
     }
     let b = &game.battle;
-    let (bt, bs, bc) = if banner.ttl > 0.0 { (banner.text.clone(), banner.sub.clone(), banner.color) } else { (String::new(), String::new(), BONE) };
+    let (bt, bs, bc) = if banner.ttl > 0.0 {
+        (banner.text.clone(), banner.sub.clone(), banner.color)
+    } else {
+        (String::new(), String::new(), BONE)
+    };
     let fade = banner.ttl.clamp(0.0, 0.4) / 0.4;
     for (mut t, mut c) in banner_q.p0().iter_mut() {
         if t.0 != bt {
@@ -578,7 +733,11 @@ pub fn banner(game: Res<Game>, screen: Res<Screen>, banner: Res<Banner>, mut ban
         }
         c.0 = bc.with_alpha(fade);
     }
-    let next = if game.campaign.is_some() { lang::tr("Enter: sefer", "Enter · campaign") } else { lang::tr("Enter: menü", "Enter · menu") };
+    let next = if game.campaign.is_some() {
+        lang::tr("Enter: sefer", "Enter · campaign")
+    } else {
+        lang::tr("Enter: menü", "Enter · menu")
+    };
     let sub = if b.winner.is_some() { format!("{bs}\n{next}") } else { bs };
     for (mut t, mut c) in banner_q.p1().iter_mut() {
         if t.0 != sub {
@@ -612,7 +771,9 @@ pub fn labels(
     )>,
     mut dice_labels: Query<(&DiceLabel, &mut Node, &mut Visibility), (Without<UnitLabel>, Without<LabelReady>)>,
 ) {
-    let (Ok(window), Ok((camera, cam_gt, cam_t)), Ok(layer)) = (window.single(), cam.single(), layer.single()) else { return };
+    let (Ok(window), Ok((camera, cam_gt, cam_t)), Ok(layer)) = (window.single(), cam.single(), layer.single()) else {
+        return;
+    };
     let on = *screen == Screen::Battle;
     let project = |p: Vec3| -> Option<Vec2> {
         let v = camera.world_to_viewport(cam_gt, p).ok()?;
@@ -623,11 +784,19 @@ pub fn labels(
     for (v, _) in &views {
         if !labels.iter().any(|(_, l, ..)| l.0 == v.id) {
             let chip = commands
-                .spawn(Node { padding: UiRect::new(Val::Px(7.0), Val::Px(8.0), Val::Px(2.0), Val::Px(3.0)), ..row(5.0) })
+                .spawn(Node {
+                    padding: UiRect::new(Val::Px(7.0), Val::Px(8.0), Val::Px(2.0), Val::Px(3.0)),
+                    ..row(5.0)
+                })
                 .with_children(|c| {
                     c.spawn(bg(&art.chip, 6.0));
                     c.spawn((
-                        Node { width: Val::Px(9.0), height: Val::Px(9.0), display: Display::None, ..default() },
+                        Node {
+                            width: Val::Px(9.0),
+                            height: Val::Px(9.0),
+                            display: Display::None,
+                            ..default()
+                        },
                         ImageNode::new(art.ember.clone()),
                         LabelReady,
                     ));
@@ -635,21 +804,32 @@ pub fn labels(
                         Text::new(""),
                         font(&fonts.bold, 12.0),
                         TextColor(BONE),
-                        TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                        TextLayout {
+                            linebreak: LineBreak::NoWrap,
+                            ..default()
+                        },
                         LabelName,
                     ));
                     c.spawn((
                         Text::new(""),
                         font(&fonts.bold, 13.0),
                         TextColor(BONE),
-                        TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                        TextLayout {
+                            linebreak: LineBreak::NoWrap,
+                            ..default()
+                        },
                         LabelHp,
                     ));
                 })
                 .id();
             let label = commands
                 .spawn((
-                    Node { position_type: PositionType::Absolute, width: Val::Px(240.0), justify_content: JustifyContent::Center, ..default() },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: Val::Px(240.0),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
                     Visibility::Hidden,
                     ZIndex(0),
                     UnitLabel(v.id),
@@ -659,24 +839,45 @@ pub fn labels(
             commands.entity(layer).add_child(label);
         }
     }
+    let mut positions = Vec::<Vec2>::new();
     for (e, l, mut node, mut vis, mut z, children) in &mut labels {
         let Some((_, gt)) = views.iter().find(|(v, _)| v.id == l.0) else {
             commands.entity(e).despawn();
             continue;
         };
-        let Some(u) = game.battle.units.iter().find(|u| u.id == l.0) else { continue };
-        let pos = if on && u.alive() { project(gt.translation() + Vec3::Y * 1.15) } else { None };
+        let Some(u) = game.battle.units.iter().find(|u| u.id == l.0) else {
+            continue;
+        };
+        let pos = if on && u.alive() && game.sees(u) {
+            project(gt.translation() + Vec3::Y * 1.15)
+        } else {
+            None
+        };
         show(&mut vis, pos.is_some());
         let Some(p) = pos else { continue };
         // kenardaki çip ekrandan taşmasın
         let x = p.x.clamp(70.0, window.width() - 70.0);
         node.left = Val::Px(x - 120.0);
-        node.top = Val::Px(p.y - 12.0);
+        let mut y = p.y;
+        for _ in 0..4 {
+            if positions.iter().all(|v| (v.x - x).abs() > 152. || (v.y - y).abs() > 22.) {
+                break;
+            }
+            y += 24.;
+        }
+        positions.push(Vec2::new(x, y));
+        node.top = Val::Px(y - 12.0);
         let zi = ZIndex(p.y as i32);
         if *z != zi {
             *z = zi;
         }
-        let name = lang::kind(u.kind).to_string();
+        let name = if game.battle.evacuate.contains(&u.id) {
+            format!("+ {}", lang::kind(u.kind))
+        } else if game.battle.panicked(u) {
+            format!("! {}", lang::kind(u.kind))
+        } else {
+            lang::unit_title(&game.battle, u.kind).to_string()
+        };
         let hp = format!("{}", u.hp);
         let ready = u.side == game.battle.active && !u.attacked;
         let name_c = if game.selected == Some(u.id) { HEAVEN_GOLD } else { BONE };
@@ -712,11 +913,25 @@ pub fn labels(
     // zar levhaları tepsinin üstünde
     let content = |r: u8| {
         dice.exchange().map(|(ex, a, df)| {
-            let strike = if dice.stage == 1 { lang::tr("KARŞILIK", "COUNTER") } else { lang::tr("SALDIRI", "ATTACK") };
-            if r == 0 {
-                (roll_line(&ex.attack, &format!("{strike} · {}", lang::side(a)), lang::tr("isabet", "hits")), side_text(a))
+            let strike = if dice.stage == 1 {
+                lang::tr("KARŞILIK", "COUNTER")
             } else {
-                (roll_line(&ex.defense, &localized!("SAVUNMA · {}", "DEFENCE · {}", lang::side(df)), lang::tr("engel", "blocks")), side_text(df))
+                lang::tr("SALDIRI", "ATTACK")
+            };
+            if r == 0 {
+                (
+                    roll_line(&ex.attack, &format!("{strike} · {}", lang::side(a)), lang::tr("isabet", "hits")),
+                    side_text(a),
+                )
+            } else {
+                (
+                    roll_line(
+                        &ex.defense,
+                        &localized!("SAVUNMA · {}", "DEFENCE · {}", lang::side(df)),
+                        lang::tr("engel", "blocks"),
+                    ),
+                    side_text(df),
+                )
             }
         })
     };

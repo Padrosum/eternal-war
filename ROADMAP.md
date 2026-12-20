@@ -4,6 +4,22 @@ Yeni Yaratılış'ın birinci çağ isyanı: gökte Göksel Ordu ile Lucifer'in 
 altıgen haritada d6 zar havuzuyla. Bu belge neyin bittiğini ve sırada ne
 olduğunu gösterir; sıralama değişebilir, her sürüm oynanabilir kalır.
 
+## 20 Aralık 2026 · v1.0 sonrası yerel geliştirme sürümü
+
+Sürüm adları planlama hedefleridir. Bu değişiklikler henüz yayımlanmadı. [Oynanış ve kurulum](docs/sonrasi.md).
+
+| Hedef | Oynanabilir kapsam | Kalan çalışma |
+|---|---|---|
+| v1.1 Sadakat | Direniş, yemin, ayartma, ihanet replikleri, panik, altı turluk görev | Aynı ekranda hedef seçiminin gizlenmesi |
+| v1.2 Cephe emirleri | Altı görev, görüş, uçuş, arka saldırı, mermer üstünlüğü, takviye ve yıkılan savunma noktaları | Kuşatma dengesi ve görüş sınırında bilgi sızıntısı denemeleri |
+| v1.3 Savaş meclisi | Komutan kartları, üç yol, kutsal kılıç, lanetli balta, protez, gazi komşuluğu, rövanş, XP ve yaralı hareket desteği | Her komutan için farklı dallar ve ikili ilişki geçmişi |
+| v1.4 Sonsuz savaş | Bütçe, zemin düzenleme, kurulum paylaşımı, haftalık görev, tekrar ve dalgalar | Editörün fareyle kullanılabilen ayrı paneli |
+| v1.5 Göğün düşüşü | Kamera, komutan hareketleri, ağır çekim, zar sekmesi, düşen bedenler, hava efektleri, altı Türkçe replik ve bölüm geçişleri | Kırık silahlar, tüm komutanların ayrı animasyonları, tam seslendirme ve uzun ara sahneler |
+| v1.6 Düello | Yerel ağda davet, seyirci, yeniden bağlanma ve sunucuya özel Elo | İki fiziksel cihazda test, internet sunucusu ve genel lig |
+| v2.0 İkinci Çağ | Gözcüler, Nephilim ve Tufan, yeni modeller, surlar, önceki seferden aktarım ve iki son | Bağımsız insan medeniyeti yönetimi, daha geniş yeryüzü seferi ve denge |
+
+Ek fikirler arasında kader zarları, gizli hain, ilahi müdahale, anıtlar, savaş gazetesi, Demir Adam ve içerik modları bulunuyor.
+
 ## 20 Aralık 2026 · 1.0.0
 
 v0.2–v1.0 oynanış kapsamı tamamlandı. [Kontroller ve kayıtlar](README.md) · [Mağaza taslağı](docs/v1/itch.md) · [Çevrim içi değerlendirmesi](docs/v1/cevrimici.md)
@@ -14,7 +30,7 @@ v0.2–v1.0 oynanış kapsamı tamamlandı. [Kontroller ve kayıtlar](README.md)
 - [x] v0.5 · F2 ayarları, İngilizce oyun arayüzü, kumanda girişleri ve müzikler
 - [x] v1.0 · Üç yuva, otomatik kayıt, sıcak koltuk, öğretici, başarımlar, görseller ve video
 - [ ] Fiziksel kumanda ve Windows paketiyle oynama denemesi
-- [ ] Mevcut itch.io sayfasındaki dosya bağlantılarını güncelleme
+- [x] Mevcut itch.io sayfasındaki dosya bağlantılarını güncelleme
 
 ## v0.1.0 — İlk sürüm (bitti)
 

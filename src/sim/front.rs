@@ -25,8 +25,15 @@ fn weights(front: Front, col: i32) -> [u32; 7] {
     }
 }
 
-const PICK: [Option<Terrain>; 7] =
-    [Some(Terrain::Cloud), Some(Terrain::Marble), Some(Terrain::Garden), Some(Terrain::Pillars), Some(Terrain::Blood), Some(Terrain::Shadow), None];
+const PICK: [Option<Terrain>; 7] = [
+    Some(Terrain::Cloud),
+    Some(Terrain::Marble),
+    Some(Terrain::Garden),
+    Some(Terrain::Pillars),
+    Some(Terrain::Blood),
+    Some(Terrain::Shadow),
+    None,
+];
 
 fn pick(rng: &mut Pcg32, w: [u32; 7]) -> Option<Terrain> {
     let total: u32 = w.iter().sum();
@@ -138,7 +145,12 @@ pub fn rebel_extra(front: Front) -> usize {
 /// Savaştaki efendiler: kurulumdaki maske, boşsa tohumdan iki efendi.
 pub fn lords(setup: &super::battle::Setup) -> Vec<Kind> {
     if setup.lords != 0 {
-        return Kind::LORDS.iter().enumerate().filter(|(i, _)| setup.lords & (1 << i) != 0).map(|(_, k)| *k).collect();
+        return Kind::LORDS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| setup.lords & (1 << i) != 0)
+            .map(|(_, k)| *k)
+            .collect();
     }
     let mut rng = Pcg32::new(setup.seed ^ 0x10_4d5);
     let a = rng.below(7) as usize;
@@ -169,7 +181,11 @@ pub fn deploy(b: &mut Battle) {
     let n = regulars(b.setup.size);
     let carry = b.setup.carry;
     let here = |k: &Kind| !Carry::has(carry.absent, *k);
-    let mut heaven: Vec<Kind> = heroes(b.setup.front).iter().copied().filter(|k| here(k) && !Carry::has(carry.fallen, *k)).collect();
+    let mut heaven: Vec<Kind> = heroes(b.setup.front)
+        .iter()
+        .copied()
+        .filter(|k| here(k) && !Carry::has(carry.fallen, *k))
+        .collect();
     heaven.extend((0..n + carry.extra[0] as usize).map(|i| HEAVEN_LINE[i % HEAVEN_LINE.len()]));
     // isyanın tek komutanı Lucifer; az komutanını sayıyla kapatır. Seferde
     // isyana geçmiş melekler (Azazel, Semyaza) her cephede onun yanındadır.
@@ -194,6 +210,18 @@ pub fn deploy(b: &mut Battle) {
         spots.sort_by_key(|h| (h.distance(anchor), h.r, h.q));
         // komutanlar ortada, ön safta yakın dövüşçüler (sıralama zaten merkezden)
         let mut army = army;
+        let shop = if side == Side::Heaven {
+            HEAVEN_LINE
+        } else {
+            [Kind::RedDemon, Kind::Imp, Kind::Fallen, Kind::EyeBeast]
+        };
+        let order = &b.setup.draft[side.index() * 4..side.index() * 4 + 4];
+        if order.iter().any(|n| *n != 0) {
+            army.retain(|k| k.stats().hero);
+            for (k, n) in shop.into_iter().zip(order) {
+                army.extend(std::iter::repeat_n(k, *n as usize));
+            }
+        }
         // mecliste taht Göksel Ordu'nun elinde başlar: bir muhafız tahtın başında
         if side == Side::Heaven
             && let Some(t) = b.throne()
@@ -230,8 +258,16 @@ mod tests {
     fn maps_are_connected_and_deterministic() {
         for front in Front::ALL {
             for seed in 0..20 {
-                let a = Battle::new(Setup { front, seed, ..Setup::default() });
-                let b = Battle::new(Setup { front, seed, ..Setup::default() });
+                let a = Battle::new(Setup {
+                    front,
+                    seed,
+                    ..Setup::default()
+                });
+                let b = Battle::new(Setup {
+                    front,
+                    seed,
+                    ..Setup::default()
+                });
                 assert_eq!(a.map, b.map);
                 let start = *a.map.keys().next().unwrap();
                 assert_eq!(flood(&a.map, start).len(), a.map.len(), "{front:?} {seed}");
@@ -244,7 +280,12 @@ mod tests {
     fn armies_deploy_on_land_without_overlap() {
         for front in Front::ALL {
             for size in [ArmySize::Small, ArmySize::Medium, ArmySize::Large] {
-                let b = Battle::new(Setup { front, size, seed: 9, ..Setup::default() });
+                let b = Battle::new(Setup {
+                    front,
+                    size,
+                    seed: 9,
+                    ..Setup::default()
+                });
                 let mut seen = BTreeSet::new();
                 for u in &b.units {
                     assert!(b.map.contains_key(&u.hex));
@@ -258,19 +299,32 @@ mod tests {
 
     #[test]
     fn carry_moves_fallen_angels_and_applies_wounds() {
-        let mut carry = Carry { extra: [0, 2], ..Carry::default() };
+        let mut carry = Carry {
+            extra: [0, 2],
+            ..Carry::default()
+        };
         carry.fallen |= 1 << Kind::Azazel.index();
         carry.absent |= 1 << Kind::Gabriel.index();
         carry.wounds[Kind::Michael.index()] = 3;
-        let b = Battle::new(Setup { front: Front::Council, carry, ..Setup::default() });
+        let b = Battle::new(Setup {
+            front: Front::Council,
+            carry,
+            ..Setup::default()
+        });
         let az = b.units.iter().find(|u| u.kind == Kind::Azazel).unwrap();
         assert_eq!(az.side, Side::Rebel);
         assert!(!b.units.iter().any(|u| u.kind == Kind::Gabriel));
         assert_eq!(b.units.iter().find(|u| u.kind == Kind::Michael).unwrap().hp, Kind::Michael.stats().hp - 3);
-        let plain = Battle::new(Setup { front: Front::Council, ..Setup::default() });
+        let plain = Battle::new(Setup {
+            front: Front::Council,
+            ..Setup::default()
+        });
         assert_eq!(b.alive(Side::Rebel).count(), plain.alive(Side::Rebel).count() + 3);
         assert_eq!(plain.units.iter().filter(|u| u.kind.is_lord()).count(), 2);
-        let chosen = Battle::new(Setup { lords: lord_bit(Kind::Satan) | lord_bit(Kind::Mammon), ..Setup::default() });
+        let chosen = Battle::new(Setup {
+            lords: lord_bit(Kind::Satan) | lord_bit(Kind::Mammon),
+            ..Setup::default()
+        });
         let mut lords: Vec<Kind> = chosen.units.iter().filter(|u| u.kind.is_lord()).map(|u| u.kind).collect();
         lords.sort_by_key(|k| k.index());
         assert_eq!(lords, vec![Kind::Mammon, Kind::Satan]);

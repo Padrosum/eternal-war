@@ -1,5 +1,5 @@
-//! Kayıt dosyası: `~/.local/share/eternal-war/kayit-v4-N.txt` (Windows'ta
-//! `%APPDATA%\eternal-war\kayit-v4-N.txt`). Biçim `sim::save`. Çekim kipinde
+//! Kayıt dosyası: `~/.local/share/eternal-war/kayit-v5-N.txt` (Windows'ta
+//! `%APPDATA%\eternal-war\kayit-v5-N.txt`). Biçim `sim::save`. Çekim kipinde
 //! (`EW_SHOT`) ve `EW_NOSAVE=1` ile hiçbir şey yazılmaz.
 
 use std::path::PathBuf;
@@ -21,9 +21,13 @@ pub fn path() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
     #[cfg(not(target_os = "windows"))]
-    let base =
-        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-    base.map(|b| b.join("eternal-war").join(format!("kayit-v4-{}.txt", crate::options::SLOT.load(Ordering::Relaxed))))
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    base.map(|b| {
+        b.join("eternal-war")
+            .join(format!("kayit-v5-{}.txt", crate::options::SLOT.load(Ordering::Relaxed)))
+    })
 }
 
 /// Açılışta bir kez: kayıt var mı.
@@ -33,6 +37,21 @@ pub fn init() {
         && let Ok(s) = std::fs::read_to_string(p.with_file_name("achievements.txt"))
     {
         AWARDS.store(s.parse().unwrap_or(0), Ordering::Relaxed);
+    }
+    if !disabled()
+        && let Some(p) = path()
+        && !p.exists()
+    {
+        let old = p.with_file_name(format!("kayit-v4-{}.txt", crate::options::SLOT.load(Ordering::Relaxed)));
+        let marker = p.with_extension("imported");
+        if !marker.exists()
+            && old.is_file()
+            && let Ok(contents) = std::fs::read_to_string(old)
+            && SaveData::from_text(&contents).is_some()
+            && std::fs::write(&p, contents).is_ok()
+        {
+            let _ = std::fs::write(marker, b"v4");
+        }
     }
     let ok = !disabled() && path().is_some_and(|p| p.is_file());
     EXISTS.store(ok, Ordering::Relaxed);
@@ -62,7 +81,7 @@ pub fn mode_of(code: u8) -> Mode {
 
 /// Oyunun şu anki hâlini yazar: süren savaş varsa eylemleriyle, yoksa yalnız sefer.
 pub fn write(game: &Game) {
-    if game.lesson.is_some() {
+    if game.duel.is_some() || game.playback.is_some() || game.lesson.is_some() {
         return;
     }
     if disabled() {
@@ -100,7 +119,13 @@ pub fn award_text(bits: u8) -> String {
     } else {
         ["Hiç melek kaybetmeden Düşüş", "Lucifer düşmeden Gökler Bölündü"]
     };
-    names.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, s)| format!("★ {s}")).collect::<Vec<_>>().join(" · ")
+    names
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| bits & (1 << i) != 0)
+        .map(|(_, s)| format!("★ {s}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 pub fn unlock(bits: u8) {
     if disabled() || bits == 0 {
@@ -162,7 +187,10 @@ mod tests {
             std::env::set_var("XDG_DATA_HOME", &dir);
             std::env::set_var("APPDATA", &dir);
         }
-        let base = Setup { seed: 42, ..Setup::default() };
+        let base = Setup {
+            seed: 42,
+            ..Setup::default()
+        };
         let mut g = Game::new(base, Mode::Play(Side::Rebel));
         g.campaign = Some(Campaign::new(42));
         g.started = true;
@@ -202,4 +230,43 @@ mod tests {
         assert!(!exists());
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+fn replay_path() -> Option<PathBuf> {
+    Some(path()?.with_extension("replay"))
+}
+pub fn archive(game: &Game) {
+    if disabled() || game.lesson.is_some() {
+        return;
+    }
+    let Some(p) = replay_path() else { return };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let data = SaveData {
+        base: game.battle.setup,
+        mode: 3,
+        battle: Some((game.battle.setup, game.actions.clone())),
+        campaign: None,
+    };
+    let tmp = p.with_extension("replay.tmp");
+    if let Err(e) = std::fs::write(&tmp, data.to_text()).and_then(|_| std::fs::rename(tmp, p)) {
+        warn!("Tekrar yazılamadı {e}");
+    }
+}
+pub fn play(game: &mut Game) -> bool {
+    let Some((setup, acts)) = replay_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| SaveData::from_text(&s))
+        .and_then(|d| d.battle)
+    else {
+        return false;
+    };
+    if save::replay(setup, &acts).is_none_or(|b| b.winner.is_none()) {
+        return false;
+    }
+    game.reset(setup, Mode::Watch);
+    game.playback = Some(acts.into());
+    game.started = true;
+    true
 }

@@ -260,20 +260,22 @@ pub fn front_lore(f: Front) -> &'static str {
 pub fn modifier(m: Mod) -> String {
     if en() {
         return match m {
+            Mod::Tactic(n) => format!("Tactics {n:+}"),
             Mod::Banner(k) => format!("{} banner +1", kind(k)),
             Mod::Flank(n) => format!("flank +{n}"),
             Mod::Terrain(t, k) if k > 0 => format!("{} +{k}", terrain(t)),
             Mod::Terrain(t, k) => format!("{} {k}", terrain(t)).replace('-', "−"),
             Mod::BloodMoon => "Blood Moon +1".into(),
             Mod::Adjacent => "point blank −1".into(),
-            Mod::Veteran => "Wrath +2".into(),
-            Mod::Fort => "Veteran +1".into(),
-            Mod::Shield => "Fort +1".into(),
-            Mod::Wrath => "Shield +2".into(),
+            Mod::Veteran => "Veteran +1".into(),
+            Mod::Fort => "Fort +1".into(),
+            Mod::Shield => "Shield +2".into(),
+            Mod::Wrath => "Wrath +2".into(),
             Mod::Prophecy => "Prophecy −1".into(),
         };
     }
     match m {
+        Mod::Tactic(n) => format!("Taktik {n:+}"),
         Mod::Banner(k) => format!("{} sancağı +1", kind(k)),
         Mod::Flank(n) => format!("kuşatma +{n}"),
         Mod::Terrain(t, k) if k > 0 => format!("{} +{k}", terrain(t)),
@@ -294,6 +296,7 @@ pub fn reason(r: WinReason) -> &'static str {
             WinReason::Annihilation => "The enemy was wiped out.",
             WinReason::LeaderFell => "The commander fell.",
             WinReason::Throne => "The rebels held the throne for three turns.",
+            WinReason::Objective => "Mission resolved.",
             WinReason::TimeUp => "At dusk the stronger army prevailed.",
         };
     }
@@ -301,6 +304,7 @@ pub fn reason(r: WinReason) -> &'static str {
         WinReason::Annihilation => "Karşı ordudan kimse kalmadı.",
         WinReason::LeaderFell => "Komutan düştü, ordu dağıldı.",
         WinReason::Throne => "Taht üç tur isyanın elinde kaldı.",
+        WinReason::Objective => "Görev sonuçlandı.",
         WinReason::TimeUp => "Gün battı; meydanda daha güçlü olan kazandı.",
     }
 }
@@ -373,7 +377,10 @@ pub fn ending(e: crate::sim::campaign::Ending) -> (&'static str, &'static str) {
         return match e {
             Ending::Fall => ("THE FALL", "Michael drove Lucifer over the edge of heaven. The uprising is over."),
             Ending::Eternal => ("ETERNAL WAR", "The throne stands. The rebels hold out. The war goes on."),
-            Ending::Divided => ("HEAVEN DIVIDED", "Lucifer claims the throne. Michael retreats with what remains of the Host."),
+            Ending::Divided => (
+                "HEAVEN DIVIDED",
+                "Lucifer claims the throne. Michael retreats with what remains of the Host.",
+            ),
         };
     }
     use crate::sim::campaign::Ending;
@@ -411,4 +418,45 @@ pub fn skill(k: Kind) -> Option<&'static str> {
         Kind::Baal => "Sacrifice · drain 1 HP to heal 2",
         _ => return None,
     })
+}
+
+pub fn unit_title(b: &crate::sim::battle::Battle, k: Kind) -> &'static str {
+    if b.setup.second_age() {
+        match k {
+            Kind::Guard => tr("İnsan muhafız", "Human guard"),
+            Kind::Archer => tr("İnsan okçu", "Human archer"),
+            Kind::RedDemon => "Nephilim",
+            Kind::Azazel => tr("Gözcü Azazel", "Watcher Azazel"),
+            Kind::Semyaza => tr("Gözcü Semyaza", "Watcher Semyaza"),
+            _ => kind(k),
+        }
+    } else {
+        kind(k)
+    }
+}
+
+pub fn chapter(n: u8) -> (&'static str, &'static str) {
+    match n {
+        1 => (
+            tr("I · GÖZCÜLER", "I · WATCHERS"),
+            tr(
+                "Gözcüler yeryüzüne indi. Batı kapısını sekiz tur tut.",
+                "The Watchers descend. Guard the western gate for eight rounds.",
+            ),
+        ),
+        2 => (
+            tr("II · NEPHILIM", "II · NEPHILIM"),
+            tr(
+                "Şehir düştü. İki yaralıyı doğu sınırına çıkar.",
+                "The city fell. Escort two wounded soldiers east.",
+            ),
+        ),
+        _ => (
+            tr("III · TUFAN", "III · FLOOD"),
+            tr(
+                "Sular yükseliyor. Dokuzuncu turun sonunda tepeyi tut.",
+                "Waters rise. Hold the hill at the end of round nine.",
+            ),
+        ),
+    }
 }

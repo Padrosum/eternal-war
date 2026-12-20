@@ -3,7 +3,7 @@
 //! gözlü mermer, isyan kanlı kemik zar atar. Zarlar kuralların seçtiği yüze
 //! oturur (Necrom'un yöntemi): dönme yalnız gösteridir, sonucu değiştirmez.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 
@@ -178,7 +178,10 @@ pub fn run(
                 commands.entity(e).insert(Shake(0.35));
             }
             if damage > 0 {
-                fx.push(crate::fx::Fx::Hit { unit: victim, amount: damage });
+                fx.push(crate::fx::Fx::Hit {
+                    unit: victim,
+                    amount: damage,
+                });
             }
             let _ = killed;
         }
@@ -191,8 +194,21 @@ pub fn run(
         let rest = slot(d.row, d.index);
         let lead = (d.index as f32 / d.count.max(1) as f32) * 0.15;
         let k = ((u - lead) / (1.0 - lead)).clamp(0.0, 1.0);
-        let fall = (1.0 - k) * (1.0 - k);
-        let local = rest + Vec3::new(0.0, fall * 1.4, 0.0) + Vec3::new(0.0, (k * 3.0 * TAU / 2.0).sin().abs() * 0.12 * (1.0 - k), 0.0);
+        // Serbest düşüş ve her temasta azalan sekme hızı.
+        let height = if k < 0.48 {
+            1.4 * (1. - (k / 0.48).powi(2))
+        } else {
+            let (start, duration) = if k < 0.80 {
+                (0.48, 0.32)
+            } else if k < 0.94 {
+                (0.80, 0.14)
+            } else {
+                (0.94, 0.06)
+            };
+            let t = k - start;
+            6.08 * t * (duration - t)
+        };
+        let local = rest + Vec3::new((1. - k).powi(2) * 0.28, height.max(0.), 0.);
         let face = face_quat(d.side, d.face);
         let spin = Quat::from_euler(EulerRot::XYZ, d.spin.x * (1.0 - k), d.spin.y * (1.0 - k), d.spin.z * (1.0 - k));
         let mut rot = to_cam * Quat::IDENTITY.slerp(spin, 1.0 - settle) * face;

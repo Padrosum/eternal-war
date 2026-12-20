@@ -13,10 +13,22 @@ use crate::{Game, Screen};
 
 pub enum Fx {
     /// Darbe alan birlik (dünya konumu `spawn` sırasında bulunur).
-    Hit { unit: u32, amount: u8 },
-    Death { at: Vec3, side: Side },
-    Defect { unit: u32 },
-    Bolt { from: Vec3, to: Vec3, side: Side },
+    Hit {
+        unit: u32,
+        amount: u8,
+    },
+    Death {
+        at: Vec3,
+        side: Side,
+    },
+    Defect {
+        unit: u32,
+    },
+    Bolt {
+        from: Vec3,
+        to: Vec3,
+        side: Side,
+    },
 }
 
 #[derive(Resource, Default)]
@@ -68,7 +80,14 @@ pub struct Rain;
 
 pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let mut flat = |c: Color| {
-        mats.add(StandardMaterial { base_color: c, unlit: true, cull_mode: None, double_sided: true, fog_enabled: false, ..default() })
+        mats.add(StandardMaterial {
+            base_color: c,
+            unlit: true,
+            cull_mode: None,
+            double_sided: true,
+            fog_enabled: false,
+            ..default()
+        })
     };
     let kit = FxKit {
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
@@ -147,13 +166,7 @@ fn burst(commands: &mut Commands, r: &mut Rand, at: Vec3, b: Burst) {
     }
 }
 
-pub fn spawn(
-    mut commands: Commands,
-    time: Res<Time>,
-    kit: Res<FxKit>,
-    mut queue: ResMut<FxQueue>,
-    views: Query<(&UnitView, &GlobalTransform)>,
-) {
+pub fn spawn(mut commands: Commands, time: Res<Time>, kit: Res<FxKit>, mut queue: ResMut<FxQueue>, views: Query<(&UnitView, &GlobalTransform)>) {
     if queue.0.is_empty() {
         return;
     }
@@ -167,12 +180,76 @@ pub fn spawn(
                 let n = 6 + amount as usize * 5;
                 match side {
                     Side::Heaven => {
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.quad, mat: &kit.feather, n, speed: (1.0, 2.6), up: 0.6, life: (1.2, 2.0), grav: 1.2, drag: 2.2, size: (0.09, 0.14), flutter: 2.0 });
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.cube, mat: &kit.gold, n: n / 2 + 3, speed: (2.5, 5.0), up: 0.3, life: (0.3, 0.6), grav: 6.0, drag: 1.0, size: (0.035, 0.06), flutter: 0.0 });
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.quad,
+                                mat: &kit.feather,
+                                n,
+                                speed: (1.0, 2.6),
+                                up: 0.6,
+                                life: (1.2, 2.0),
+                                grav: 1.2,
+                                drag: 2.2,
+                                size: (0.09, 0.14),
+                                flutter: 2.0,
+                            },
+                        );
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.cube,
+                                mat: &kit.gold,
+                                n: n / 2 + 3,
+                                speed: (2.5, 5.0),
+                                up: 0.3,
+                                life: (0.3, 0.6),
+                                grav: 6.0,
+                                drag: 1.0,
+                                size: (0.035, 0.06),
+                                flutter: 0.0,
+                            },
+                        );
                     }
                     Side::Rebel => {
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.cube, mat: &kit.ember, n, speed: (1.5, 4.0), up: 0.5, life: (0.4, 0.9), grav: 2.0, drag: 1.2, size: (0.04, 0.07), flutter: 0.0 });
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.cube, mat: &kit.blood, n: n / 2 + 2, speed: (1.5, 3.2), up: 0.4, life: (0.5, 0.8), grav: 9.0, drag: 0.4, size: (0.05, 0.08), flutter: 0.0 });
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.cube,
+                                mat: &kit.ember,
+                                n,
+                                speed: (1.5, 4.0),
+                                up: 0.5,
+                                life: (0.4, 0.9),
+                                grav: 2.0,
+                                drag: 1.2,
+                                size: (0.04, 0.07),
+                                flutter: 0.0,
+                            },
+                        );
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.cube,
+                                mat: &kit.blood,
+                                n: n / 2 + 2,
+                                speed: (1.5, 3.2),
+                                up: 0.4,
+                                life: (0.5, 0.8),
+                                grav: 9.0,
+                                drag: 0.4,
+                                size: (0.05, 0.08),
+                                flutter: 0.0,
+                            },
+                        );
                     }
                 }
             }
@@ -181,13 +258,77 @@ pub fn spawn(
                 match side {
                     Side::Heaven => {
                         // kanatlar dağılır: yavaş, salınan tüy yağmuru
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.quad, mat: &kit.feather, n: 34, speed: (0.8, 2.4), up: 1.0, life: (2.0, 3.2), grav: 0.9, drag: 2.0, size: (0.1, 0.16), flutter: 2.4 });
-                        burst(&mut commands, &mut r, at + Vec3::Y * 0.6, Burst { mesh: &kit.cube, mat: &kit.gold, n: 16, speed: (1.0, 2.5), up: 1.5, life: (0.8, 1.4), grav: -0.6, drag: 1.2, size: (0.03, 0.05), flutter: 0.0 });
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.quad,
+                                mat: &kit.feather,
+                                n: 34,
+                                speed: (0.8, 2.4),
+                                up: 1.0,
+                                life: (2.0, 3.2),
+                                grav: 0.9,
+                                drag: 2.0,
+                                size: (0.1, 0.16),
+                                flutter: 2.4,
+                            },
+                        );
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at + Vec3::Y * 0.6,
+                            Burst {
+                                mesh: &kit.cube,
+                                mat: &kit.gold,
+                                n: 16,
+                                speed: (1.0, 2.5),
+                                up: 1.5,
+                                life: (0.8, 1.4),
+                                grav: -0.6,
+                                drag: 1.2,
+                                size: (0.03, 0.05),
+                                flutter: 0.0,
+                            },
+                        );
                     }
                     Side::Rebel => {
                         // kor yükselir, kül çöker
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.cube, mat: &kit.ember, n: 30, speed: (0.6, 2.0), up: 1.4, life: (1.0, 1.8), grav: -1.6, drag: 1.0, size: (0.04, 0.07), flutter: 0.6 });
-                        burst(&mut commands, &mut r, at, Burst { mesh: &kit.cube, mat: &kit.ash, n: 18, speed: (0.6, 1.8), up: 0.6, life: (1.0, 1.6), grav: 2.5, drag: 1.5, size: (0.05, 0.09), flutter: 0.0 });
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.cube,
+                                mat: &kit.ember,
+                                n: 30,
+                                speed: (0.6, 2.0),
+                                up: 1.4,
+                                life: (1.0, 1.8),
+                                grav: -1.6,
+                                drag: 1.0,
+                                size: (0.04, 0.07),
+                                flutter: 0.6,
+                            },
+                        );
+                        burst(
+                            &mut commands,
+                            &mut r,
+                            at,
+                            Burst {
+                                mesh: &kit.cube,
+                                mat: &kit.ash,
+                                n: 18,
+                                speed: (0.6, 1.8),
+                                up: 0.6,
+                                life: (1.0, 1.6),
+                                grav: 2.5,
+                                drag: 1.5,
+                                size: (0.05, 0.09),
+                                flutter: 0.0,
+                            },
+                        );
                     }
                 }
             }
@@ -203,11 +344,36 @@ pub fn spawn(
                         Mesh3d(kit.cube.clone()),
                         MeshMaterial3d(kit.shard.clone()),
                         Transform::from_translation(halo + Vec3::new(a.cos(), 0.0, a.sin()) * 0.2).with_scale(Vec3::splat(0.11)),
-                        Particle { vel, life, max: life, grav: 5.0, drag: 0.6, spin: Vec3::splat(8.0), size: 0.11, flutter: 0.0 },
+                        Particle {
+                            vel,
+                            life,
+                            max: life,
+                            grav: 5.0,
+                            drag: 0.6,
+                            spin: Vec3::splat(8.0),
+                            size: 0.11,
+                            flutter: 0.0,
+                        },
                         BoardItem,
                     ));
                 }
-                burst(&mut commands, &mut r, p + Vec3::Y * 0.5, Burst { mesh: &kit.cube, mat: &kit.ember, n: 24, speed: (0.8, 2.2), up: 1.2, life: (1.0, 1.6), grav: -1.2, drag: 1.0, size: (0.04, 0.07), flutter: 0.5 });
+                burst(
+                    &mut commands,
+                    &mut r,
+                    p + Vec3::Y * 0.5,
+                    Burst {
+                        mesh: &kit.cube,
+                        mat: &kit.ember,
+                        n: 24,
+                        speed: (0.8, 2.2),
+                        up: 1.2,
+                        life: (1.0, 1.6),
+                        grav: -1.2,
+                        drag: 1.0,
+                        size: (0.04, 0.07),
+                        flutter: 0.5,
+                    },
+                );
             }
             Fx::Bolt { from, to, side } => {
                 let mat = if side == Side::Heaven { kit.shard.clone() } else { kit.ember.clone() };
@@ -241,7 +407,11 @@ pub fn particles(
         let drag = (1.0 - p.drag * dt).max(0.0);
         p.vel *= drag;
         p.vel.y -= p.grav * dt;
-        let sway = if p.flutter > 0.0 { Vec3::new((now * 5.0 + p.size * 90.0).sin(), 0.0, (now * 4.0 + p.size * 70.0).cos()) * p.flutter * 0.4 } else { Vec3::ZERO };
+        let sway = if p.flutter > 0.0 {
+            Vec3::new((now * 5.0 + p.size * 90.0).sin(), 0.0, (now * 4.0 + p.size * 70.0).cos()) * p.flutter * 0.4
+        } else {
+            Vec3::ZERO
+        };
         t.translation += (p.vel + sway) * dt;
         let spin = p.spin * dt;
         t.rotate(Quat::from_euler(EulerRot::XYZ, spin.x, spin.y, spin.z));
@@ -260,7 +430,23 @@ pub fn particles(
         t.translation = b.from.lerp(b.to, k) + Vec3::Y * arc;
         if b.t >= 1.0 {
             let m = if mat.0 == kit.shard { &kit.gold } else { &kit.ember };
-            burst(&mut commands, &mut r, b.to, Burst { mesh: &kit.cube, mat: m, n: 10, speed: (1.5, 3.5), up: 0.4, life: (0.25, 0.5), grav: 5.0, drag: 1.0, size: (0.03, 0.06), flutter: 0.0 });
+            burst(
+                &mut commands,
+                &mut r,
+                b.to,
+                Burst {
+                    mesh: &kit.cube,
+                    mat: m,
+                    n: 10,
+                    speed: (1.5, 3.5),
+                    up: 0.4,
+                    life: (0.25, 0.5),
+                    grav: 5.0,
+                    drag: 1.0,
+                    size: (0.03, 0.06),
+                    flutter: 0.0,
+                },
+            );
             commands.entity(e).despawn();
         }
     }
@@ -279,24 +465,52 @@ pub fn blood_rain(
     mut acc: Local<f32>,
 ) {
     let dt = time.delta_secs();
-    let fall = Vec3::new(0.9, -15.0, 0.4);
+    let storm = game.battle.setup.mission == crate::sim::orders::Mission::Flood;
+    let ash = game.battle.setup.mission == crate::sim::orders::Mission::LastStand;
+    let fall = if ash { Vec3::new(1.3, -2.3, 0.6) } else { Vec3::new(0.9, -15., 0.4) };
     for (e, mut t) in &mut drops {
         t.translation += fall * dt;
         if t.translation.y < 0.0 {
             commands.entity(e).despawn();
         }
     }
-    let on = *screen == Screen::Battle && game.battle.blood_moon;
-    if !on || weather.moon < 0.05 {
+    let on = *screen == Screen::Battle && (storm || ash || game.battle.blood_moon);
+    if !on || (!storm && !ash && weather.moon < 0.05) {
         *acc = 0.0;
         return;
     }
-    *acc += dt * 260.0 * weather.moon;
+    *acc += dt
+        * if storm {
+            240.
+        } else if ash {
+            46.
+        } else {
+            260. * weather.moon
+        };
     let mut r = Rand((time.elapsed_secs() * 7919.0) as u32 | 1);
     let tilt = Quat::from_rotation_arc(Vec3::Y, -fall.normalize());
     while *acc >= 1.0 {
         *acc -= 1.0;
-        let p = Vec3::new(rig.target.x + r.range(-14.0, 14.0), r.range(1.0, 7.5), rig.target.y + r.range(-11.0, 11.0));
-        commands.spawn((Mesh3d(kit.streak.clone()), MeshMaterial3d(kit.rain.clone()), Transform::from_translation(p).with_rotation(tilt), Rain, BoardItem));
+        let p = Vec3::new(
+            rig.target.x + r.range(-14.0, 14.0),
+            r.range(1.0, 7.5),
+            rig.target.y + r.range(-11.0, 11.0),
+        );
+        let mat = if storm {
+            &kit.feather
+        } else if ash {
+            &kit.ash
+        } else {
+            &kit.rain
+        };
+        commands.spawn((
+            Mesh3d(kit.streak.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(p)
+                .with_rotation(tilt)
+                .with_scale(if ash { Vec3::new(1., 0.09, 1.) } else { Vec3::ONE }),
+            Rain,
+            BoardItem,
+        ));
     }
 }

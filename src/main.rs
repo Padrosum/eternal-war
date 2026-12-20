@@ -10,6 +10,8 @@
 macro_rules! localized {($tr:literal,$en:literal $(,$arg:expr)* $(,)?)=>{if crate::lang::en(){format!($en $(,$arg)*)}else{format!($tr $(,$arg)*)}};}
 mod board;
 mod dice;
+mod duel;
+mod league;
 mod options;
 // Blender'ın yazdığı yüz dönmeleri: 0.707107 gibi değerler sabit değil, ölçümdür.
 #[allow(clippy::approx_constant)]
@@ -65,6 +67,9 @@ impl Mode {
 
 #[derive(Resource)]
 pub struct Game {
+    pub officer: Option<usize>,
+    pub duel: Option<duel::Client>,
+    pub playback: Option<std::collections::VecDeque<sim::ai::Action>>,
     pub lesson: Option<usize>,
     pub battle: Battle,
     pub mode: Mode,
@@ -88,6 +93,9 @@ pub struct Game {
 impl Game {
     pub fn new(setup: Setup, mode: Mode) -> Game {
         Game {
+            officer: None,
+            duel: None,
+            playback: None,
             lesson: None,
             battle: Battle::new(setup),
             mode,
@@ -114,7 +122,17 @@ impl Game {
         self.mode.control()[side.index()]
     }
 
+    pub fn sees(&self, u: &sim::battle::Unit) -> bool {
+        match self.mode {
+            Mode::Play(side) => self.battle.visible(side, u),
+            Mode::HotSeat => self.battle.visible(self.battle.active, u),
+            Mode::Watch => true,
+        }
+    }
     pub fn human_turn(&self) -> bool {
+        if let Some(client) = &self.duel {
+            return self.started && self.battle.winner.is_none() && client.seat == Some(self.battle.active) && !client.pending;
+        }
         self.started && self.battle.winner.is_none() && self.control(self.battle.active) == Control::Human
     }
 
@@ -126,7 +144,12 @@ impl Game {
     }
 
     pub fn unit_name(&self, id: u32) -> String {
-        self.battle.units.iter().find(|u| u.id == id).map(|u| lang::kind(u.kind).to_string()).unwrap_or_default()
+        self.battle
+            .units
+            .iter()
+            .find(|u| u.id == id)
+            .map(|u| lang::unit_title(&self.battle, u.kind).to_string())
+            .unwrap_or_default()
     }
 }
 
@@ -187,21 +210,43 @@ fn main() {
     let seed = if shot_mode {
         env("EW_SEED").unwrap_or(4)
     } else {
-        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64 % 100_000).unwrap_or(7)
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64 % 100_000)
+            .unwrap_or(7)
     };
     let mut setup = Setup { seed, ..Setup::default() };
     if let Some(f) = env::<usize>("EW_FRONT") {
         setup.front = sim::battle::Front::ALL[f.min(3)];
     }
+    if let Some(m) = env::<usize>("EW_MISSION").and_then(|i| sim::orders::Mission::ALL.get(i)) {
+        setup.mission = *m;
+    }
+    if let Ok(addr) = std::env::var("EW_LISTEN") {
+        if let Err(e) = duel::serve(addr, setup) {
+            eprintln!("{e}");
+        }
+        return;
+    }
     store::init();
     let shot_screen = std::env::var("EW_SHOT_SCREEN").ok();
-    let screen = match (shot_mode, shot_screen.as_deref()) {
+    let mut screen = match (shot_mode, shot_screen.as_deref()) {
         (true, Some("menu")) | (false, _) => Screen::Menu,
         (true, Some("sefer")) => Screen::Campaign,
         (true, Some("kitap")) => Screen::Lore,
         _ => Screen::Battle,
     };
     let mut game = Game::new(setup, if shot_mode { Mode::Watch } else { Mode::Play(Side::Heaven) });
+    if let Ok(addr) = std::env::var("EW_CONNECT") {
+        let Some((client, initial)) = duel::Client::join(&addr, std::env::var("EW_INVITE").unwrap_or_default()) else {
+            eprintln!("Bağlantı veya davet kodu geçersiz.");
+            return;
+        };
+        setup = initial;
+        game.reset(setup, client.seat.map_or(Mode::Watch, Mode::Play));
+        game.duel = Some(client);
+        screen = Screen::Battle;
+    }
     game.started = screen == Screen::Battle;
     // çekimde Kızıl Ay'ı zorla (kan yağmuru denemesi)
     if env::<u8>("EW_SHOT_MOON").is_some() {
@@ -231,7 +276,10 @@ fn main() {
                 }),
                 ..default()
             })
-            .set(AssetPlugin { file_path: resolve_assets_path(), ..default() }),
+            .set(AssetPlugin {
+                file_path: resolve_assets_path(),
+                ..default()
+            }),
     )
     .add_plugins(ps2::Ps2Plugin)
     .insert_resource(ClearColor(Color::srgb(0.95, 0.8, 0.6)))
@@ -248,7 +296,20 @@ fn main() {
     .init_resource::<board::CamRig>()
     .init_resource::<board::Weather>()
     .init_resource::<fx::FxQueue>()
-    .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sefer::setup, kitap::setup, fx::setup, sound::setup).chain())
+    .add_systems(
+        Startup,
+        (
+            board::setup,
+            dice::setup,
+            hud::setup,
+            menu::setup,
+            sefer::setup,
+            kitap::setup,
+            fx::setup,
+            sound::setup,
+        )
+            .chain(),
+    )
     .add_systems(
         Update,
         (
@@ -330,7 +391,11 @@ fn shot_capture(mut commands: Commands, time: Res<Time>, mut shot: ResMut<Shot>)
 
 fn resolve_assets_path() -> String {
     let exe_assets = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("assets")));
-    let candidates = [Some(Path::new("assets").to_path_buf()), exe_assets, Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"))];
+    let candidates = [
+        Some(Path::new("assets").to_path_buf()),
+        exe_assets,
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")),
+    ];
     for candidate in candidates.into_iter().flatten() {
         if let Ok(path) = candidate.canonicalize()
             && path.is_dir()

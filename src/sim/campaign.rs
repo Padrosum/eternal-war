@@ -432,6 +432,23 @@ impl Campaign {
     pub fn event(&self) -> usize {
         (self.seed as usize % 3 + self.results.len()) % 3
     }
+    /// Her galibiyet 1 XP verir. Bir kahramanı düşüren tür rövanş hedefi olur.
+    pub fn council(&self) -> ([u8; 2], [u32; 2]) {
+        let mut renown = [0u8; 2];
+        let mut rivals = [0; 2];
+        for r in &self.results {
+            let i = r.winner.index();
+            renown[i] = renown[i].saturating_add(1);
+        }
+        for record in self.history.iter().filter_map(|s| s.strip_prefix("x ")) {
+            let mut parts = record.split_whitespace().skip(1).filter_map(|x| x.parse::<usize>().ok()).filter_map(|i| Kind::ALL.get(i));
+            if let (Some(k), Some(v)) = (parts.next(), parts.next()) && v.stats().hero {
+                rivals[v.native_side().index()] |= 1 << k.index();
+            }
+        }
+        (renown, rivals)
+    }
+
     pub fn setup(&self, base: Setup) -> Option<Setup> {
         if self.ending().is_some() {
             return None;
@@ -455,7 +472,8 @@ impl Campaign {
         } else if self.event() == 2 {
             moon = false
         }
-        Some(Setup { region, veterans: self.veterans, blood_moon: moon, front: r.front, seed, carry, lords: self.lords(p), ..base })
+        let (renown, rivals) = self.council();
+        Some(Setup { renown, rivals, region, veterans: self.veterans, blood_moon: moon, front: r.front, seed, carry, lords: self.lords(p), ..base })
     }
 
     /// Bölgedeki savaşın efendileri: bölgenin efendisi ve komşu bir İsyan
