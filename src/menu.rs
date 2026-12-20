@@ -53,6 +53,7 @@ pub const DONATE_URL: &str = "https://buymeacoffee.com/padrosum";
 
 #[derive(Resource)]
 pub struct MenuState {
+    shop: bool,
     pub setup: Setup,
     pub mode: usize,
     pub cursor: usize,
@@ -60,7 +61,12 @@ pub struct MenuState {
 
 impl MenuState {
     pub fn new(setup: Setup) -> Self {
-        MenuState { setup, mode: 0, cursor: ROW_BATTLE }
+        MenuState {
+            shop: false,
+            setup,
+            mode: 0,
+            cursor: ROW_BATTLE,
+        }
     }
 }
 
@@ -102,13 +108,18 @@ fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
         let slot = crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed);
         return Some(match i {
             0 => format!("Side‹ {} ›", ["Heaven", "Rebellion", "Hot seat", "Watch AI"][m.mode]),
-            1 => format!("Front‹ {} ›", lang::front(s.front)),
-            2 => format!("Army‹ {} ›  Z · {}", ["Small", "Medium", "Large"][s.size.index()], ["Soldier", "Commander", "Archangel"][s.level as usize]),
+            1 => format!("Front‹ {} ›", lang::front(s.front).to_owned() + if s.fog { " · O Fog" } else { "" }),
+            2 => format!(
+                "Army‹ {} ›  Z · {}",
+                ["Small", "Medium", "Large"][s.size.index()],
+                ["Soldier", "Commander", "Archangel"][s.level as usize]
+            ),
             3 => format!("Blood Moon‹ {} ›", if s.blood_moon { "On" } else { "Off" }),
+            4 if s.mission != Default::default() => "Victory‹ Mission objective".into(),
             4 => format!("Leader defeat‹ {} ›", if s.leader_rule { "On" } else { "Off" }),
             5 => format!("Lords‹ {} ›", if s.lords == 0 { "Random".into() } else { lords_name(s.lords) }),
             6 => format!("Seed‹ {} ›  K · Slot {slot}   F2 · Settings", s.seed),
-            7 => "BATTLE‹T · Tutorial".into(),
+            7 => format!("BATTLE‹   M · {}   T · Tutorial", s.mission.label(true)),
             8 => "CAMPAIGN".into(),
             9 if crate::store::exists() => "Resume".into(),
             9 => return None,
@@ -119,13 +130,18 @@ fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
     }
     Some(match i {
         0 => format!("Taraf‹ {} ›", mode_name(MODES[m.mode])),
-        1 => format!("Cephe‹ {} ›", lang::front(s.front)),
+        1 => format!("Cephe‹ {} ›", lang::front(s.front).to_owned() + if s.fog { " · O Sis" } else { "" }),
         2 => format!("Ordu‹ {} ›  Z · {}", size_name(s.size), ["Er", "Komutan", "Başmelek"][s.level as usize]),
         3 => format!("Kızıl Ay‹ {} ›", onoff(s.blood_moon)),
+        4 if s.mission != Default::default() => "Zafer‹ Görev hedefi".into(),
         4 => format!("Komutan kuralı‹ {} ›  düşerse yenilgi", onoff(s.leader_rule)),
         5 => format!("Efendiler‹ {} ›", lords_name(s.lords)),
-        6 => format!("Tohum‹ {} ›  K · Yuva {}   F2 · Ayarlar", s.seed, crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed)),
-        7 => "TEK SAVAŞ‹  T · Öğretici".into(),
+        6 => format!(
+            "Tohum‹ {} ›  K · Yuva {}   F2 · Ayarlar",
+            s.seed,
+            crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed)
+        ),
+        7 => format!("TEK SAVAŞ‹   M · {}   T · Ders", s.mission.label(false)),
         8 => "SEFERE BAŞLA‹her seferde yeni bir gök haritası".into(),
         9 if crate::store::exists() => "Kaldığın yerden sürdür".into(),
         9 => return None,
@@ -139,7 +155,12 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
     let f = &*fonts;
     commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
             MenuRoot,
             GlobalZIndex(10),
         ))
@@ -156,13 +177,21 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                 .with_children(|p| {
                     p.spawn(bg(&art.card, 14.0));
                     p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), crate::hud::shadow()));
-                    p.spawn((Text::new(lang::SUBTITLE), font(&f.display, 30.0), TextColor(HEAVEN_GOLD), crate::hud::shadow()));
+                    p.spawn((
+                        Text::new(lang::SUBTITLE),
+                        font(&f.display, 30.0),
+                        TextColor(HEAVEN_GOLD),
+                        crate::hud::shadow(),
+                    ));
                     p.spawn((
                         Text::new(lang::AGE),
                         crate::options::Hint(lang::AGE.into()),
                         font(&f.regular, 17.0),
                         TextColor(DIM),
-                        Node { margin: UiRect::bottom(Val::Px(22.0)), ..default() },
+                        Node {
+                            margin: UiRect::bottom(Val::Px(22.0)),
+                            ..default()
+                        },
                     ));
                     for i in 0..ROWS {
                         let big = i == ROW_BATTLE || i == ROW_CAMPAIGN;
@@ -183,16 +212,31 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                                 Text::new(""),
                                 font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }),
                                 TextColor(BONE),
-                                Node { min_width: if i < SETTINGS { Val::Px(150.0) } else { Val::Auto }, ..default() },
-                                TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                                Node {
+                                    min_width: if i < SETTINGS { Val::Px(150.0) } else { Val::Auto },
+                                    ..default()
+                                },
+                                TextLayout {
+                                    linebreak: LineBreak::NoWrap,
+                                    ..default()
+                                },
                                 MenuKey,
                             ));
                             r.spawn((
                                 Text::new(""),
-                                font(if i >= ROW_CAMPAIGN { &f.regular } else { &f.bold }, if i >= ROW_CAMPAIGN { 15.0 } else { 18.0 }),
+                                font(
+                                    if i >= ROW_CAMPAIGN { &f.regular } else { &f.bold },
+                                    if i >= ROW_CAMPAIGN { 15.0 } else { 18.0 },
+                                ),
                                 TextColor(BONE),
-                                TextLayout { linebreak: LineBreak::NoWrap, ..default() },
-                                Node { margin: UiRect::left(Val::Px(if i >= ROW_CAMPAIGN { 14.0 } else { 0.0 })), ..default() },
+                                TextLayout {
+                                    linebreak: LineBreak::NoWrap,
+                                    ..default()
+                                },
+                                Node {
+                                    margin: UiRect::left(Val::Px(if i >= ROW_CAMPAIGN { 14.0 } else { 0.0 })),
+                                    ..default()
+                                },
                                 MenuValue,
                             ));
                         });
@@ -201,15 +245,23 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
                         Text::new(""),
                         font(&f.regular, 16.0),
                         TextColor(BONE.with_alpha(0.85)),
-                        Node { margin: UiRect::top(Val::Px(22.0)), max_width: Val::Px(460.0), ..default() },
+                        Node {
+                            margin: UiRect::top(Val::Px(22.0)),
+                            max_width: Val::Px(460.0),
+                            ..default()
+                        },
                         MenuLore,
                     ));
-                    p.spawn(Node { margin: UiRect::top(Val::Px(18.0)), ..default() }).with_children(|h| {
+                    p.spawn(Node {
+                        margin: UiRect::top(Val::Px(18.0)),
+                        ..default()
+                    })
+                    .with_children(|h| {
                         hint_rows(
                             h,
                             &art,
                             f,
-                            &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla"), ("B", "bağış")]],
+                            &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla"), ("2", "İkinci Çağ")]],
                             AlignItems::Start,
                         );
                     });
@@ -246,8 +298,36 @@ pub fn input(
     rows: Query<(&MenuRow, &RelativeCursorPosition)>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if keys.just_pressed(KeyCode::Digit2) && !m.shop {
+        let s = Setup {
+            chapter: 1,
+            mission: crate::sim::orders::Mission::Gate,
+            front: Front::Garden,
+            ..m.setup
+        };
+        game.reset(s, MODES[m.mode]);
+        game.started = true;
+        *screen = Screen::Battle;
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyP) {
+        if crate::store::play(&mut game) {
+            *screen = Screen::Battle;
+        } else {
+            banner.show(lang::tr("Tekrar bulunamadı", "No replay"), "", HEAVEN_GOLD, 1.5);
+        }
+        return;
+    }
     if keys.just_pressed(KeyCode::KeyT) {
-        game.reset(Setup { seed: 7, level: 0, size: ArmySize::Small, ..Setup::default() }, Mode::Play(Side::Heaven));
+        game.reset(
+            Setup {
+                seed: 7,
+                level: 0,
+                size: ArmySize::Small,
+                ..Setup::default()
+            },
+            Mode::Play(Side::Heaven),
+        );
         game.lesson = Some(0);
         game.started = true;
         *screen = Screen::Battle;
@@ -315,6 +395,102 @@ pub fn input(
         open_url(DONATE_URL);
     }
     let mut changed = false;
+    if keys.just_pressed(KeyCode::KeyJ) {
+        m.shop = !m.shop;
+    }
+    if keys.just_pressed(KeyCode::KeyO) {
+        m.setup.fog = !m.setup.fog;
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyI)
+        && let Some(h) = game.hover
+    {
+        let (x, y) = h.to_offset();
+        let i = (y * 13 + x) as usize;
+        if game.battle.throne() != Some(h) {
+            m.setup.tiles[i] = match m.setup.tiles[i] {
+                0 => 1,
+                1 => 2,
+                2 => 4,
+                7 => 0,
+                t => t + 1,
+            };
+            changed = true;
+        }
+    }
+    if m.shop {
+        for (i, key) in [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if keys.just_pressed(key) {
+                if keys.pressed(KeyCode::ShiftLeft) {
+                    m.setup.draft[i] = m.setup.draft[i].saturating_sub(1);
+                } else {
+                    m.setup.draft[i] += 1;
+                    if m.setup.budget(i / 4) < 0 {
+                        m.setup.draft[i] -= 1;
+                    }
+                }
+                changed = true;
+            }
+        }
+    }
+    if let Some(p) = crate::store::path().map(|p| p.with_extension("battle")) {
+        if keys.just_pressed(KeyCode::F6) && !crate::store::disabled() {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Err(e) = std::fs::write(&p, crate::sim::save::setup_text(&m.setup)) {
+                warn!("{e}");
+            }
+        }
+        if keys.just_pressed(KeyCode::F7)
+            && let Ok(s) = std::fs::read_to_string(p)
+            && let Some(setup) = crate::sim::save::parse_setup(&s)
+            && setup.carry == Default::default()
+            && setup.region == 0
+            && setup.veterans == 0
+            && setup.chapter == 0
+            && setup.renown == [0; 2]
+            && setup.rivals == [0; 2]
+            && setup.schools.iter().chain(&setup.gear).all(|v| *v == 0)
+            && setup.path == 0
+            && setup.seed < 100000
+            && setup.max_rounds == 20
+        {
+            m.setup = setup;
+            changed = true;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        let list = crate::sim::orders::Mission::ALL;
+        m.setup.mission = list[(m.setup.mission as usize + 1) % list.len()];
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyY) {
+        let week = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            / 604800;
+        m.setup = Setup {
+            seed: week,
+            mission: crate::sim::orders::Mission::ALL[1 + week as usize % 8],
+            front: Front::ALL[week as usize % 4],
+            ..Default::default()
+        };
+        changed = true;
+    }
     if keys.just_pressed(KeyCode::KeyZ) {
         m.setup.level = (m.setup.level + 1) % 3;
         changed = true;
@@ -336,6 +512,7 @@ pub fn input(
                 changed = true;
             }
             2 => {
+                s.draft = [0; 8];
                 s.size = cycle(&SIZES, s.size, d);
                 changed = true;
             }
@@ -370,19 +547,34 @@ pub fn input(
                 game.reset(m.setup, mode);
                 game.started = true;
                 *screen = Screen::Battle;
-                banner.show(lang::front(m.setup.front).to_uppercase(), lang::front_lore(m.setup.front), HEAVEN_GOLD, 4.0);
+                banner.show(
+                    lang::front(m.setup.front).to_uppercase(),
+                    lang::front_lore(m.setup.front),
+                    HEAVEN_GOLD,
+                    4.0,
+                );
                 sfx.play(Cue::Turn, 0.7, 1.0);
             }
             ROW_CAMPAIGN => {
                 let mode = MODES[m.mode];
-                let base = Setup { lords: 0, ..m.setup };
+                let base = Setup {
+                    mission: Default::default(),
+                    tiles: [0; 117],
+                    draft: [0; 8],
+                    fog: false,
+                    lords: 0,
+                    ..m.setup
+                };
                 game.reset(base, mode);
                 game.base = base;
                 // her sefer yeni bir harita: tohum saatten (çekimde menünün tohumu)
                 let seed = if std::env::var_os("EW_SHOT").is_some() {
                     base.seed
                 } else {
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64 % 100_000).unwrap_or(base.seed)
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos() as u64 % 100_000)
+                        .unwrap_or(base.seed)
                 };
                 game.campaign = Some(Campaign::new(seed));
                 crate::sefer::prepare(&mut game);
@@ -393,12 +585,16 @@ pub fn input(
             ROW_CONTINUE => match crate::store::load(&mut game) {
                 Some(true) => {
                     *screen = Screen::Battle;
-                    banner.show(lang::tr("KALDIĞIN YERDEN", "RESUME"), lang::front(game.battle.setup.front), HEAVEN_GOLD, 2.5);
+                    banner.show(
+                        lang::tr("KALDIĞIN YERDEN", "RESUME"),
+                        lang::front(game.battle.setup.front),
+                        HEAVEN_GOLD,
+                        2.5,
+                    );
                 }
                 Some(false) => *screen = Screen::Campaign,
                 None => {
                     warn!("kayıt okunamadı");
-                    crate::store::clear();
                 }
             },
             ROW_LORE => {
@@ -449,7 +645,10 @@ pub fn show(
             if let Ok((mut t, mut col, is_value)) = texts.get_mut(c) {
                 let full = text.clone().unwrap_or_default();
                 let (k, v) = match full.find('‹') {
-                    Some(i) => (full[..i].to_string(), full[i..].trim_start_matches(|c| c == '‹' && row.0 >= ROW_CAMPAIGN).to_string()),
+                    Some(i) => (
+                        full[..i].to_string(),
+                        full[i..].trim_start_matches(|c| c == '‹' && row.0 >= ROW_CAMPAIGN).to_string(),
+                    ),
                     None => (full.clone(), String::new()),
                 };
                 let s = if is_value { v } else { k };
@@ -470,8 +669,30 @@ pub fn show(
         }
     }
     for mut t in &mut lore {
-        let s =
-            if crate::store::awards() != 0 { crate::store::award_text(crate::store::awards()) } else { lang::front_lore(m.setup.front).to_string() };
+        let s = if m.shop {
+            format!(
+                "1–4 {:?} · {}   5–8 {:?} · {}",
+                &m.setup.draft[..4],
+                m.setup.budget(0),
+                &m.setup.draft[4..],
+                m.setup.budget(1)
+            )
+        } else if m.setup.mission != Default::default() {
+            format!(
+                "{} · {} · {}",
+                m.setup.mission.label(lang::en()),
+                lang::tr("Y haftalık", "Y weekly"),
+                lang::tr("P tekrar", "P replay")
+            )
+        } else if crate::store::awards() != 0 {
+            crate::store::award_text(crate::store::awards())
+        } else {
+            lang::tr(
+                "M Görev   Y Haftalık   P Tekrar   J Ordu   I Harita",
+                "M Mission   Y Weekly   P Replay   J Army   I Map",
+            )
+            .to_string()
+        };
         if t.0 != s {
             t.0 = s;
         }

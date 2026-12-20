@@ -77,7 +77,7 @@ pub struct HexMark(pub Hex);
 
 #[derive(Resource)]
 pub struct Kit {
-    marks: [Handle<StandardMaterial>; 5],
+    marks: [Handle<StandardMaterial>; 6],
     hex_mesh: Handle<Mesh>,
     ring_mesh: Handle<Mesh>,
     rings: [Handle<StandardMaterial>; 2],
@@ -94,7 +94,13 @@ pub struct CamRig {
 
 impl Default for CamRig {
     fn default() -> Self {
-        CamRig { target: Vec2::new(10.0, 6.0), yaw: 0.0, yaw_now: 0.0, dist: 13.5, dist_now: 13.5 }
+        CamRig {
+            target: Vec2::new(10.0, 6.0),
+            yaw: 0.0,
+            yaw_now: 0.0,
+            dist: 13.5,
+            dist_now: 13.5,
+        }
     }
 }
 
@@ -164,7 +170,8 @@ pub fn setup(
             materials.add(glow(Color::srgb(1.0, 0.15, 0.08), 0.45)), // saldırı
             materials.add(glow(Color::WHITE, 0.22)),                 // fare
             materials.add(glow(HEAVEN_GOLD, 0.55)),                  // seçili
-            materials.add(glow(Color::srgb(0.9, 0.9, 0.9), 0.12)),   // hazır birlik
+            materials.add(glow(Color::srgb(0.9, 0.9, 0.9), 0.12)),
+            materials.add(glow(Color::srgb(0.04, 0.47, 0.94), 0.62)), // hazır birlik
         ],
         hex_mesh: meshes.add(hex_mesh(0.9)),
         ring_mesh: meshes.add(Annulus::new(0.5, 0.62)),
@@ -172,17 +179,34 @@ pub fn setup(
     };
     commands.insert_resource(kit);
 
-    commands.spawn((WorldAssetRoot(scene(&assets, "models/sky.glb".into())), Transform::from_xyz(9.0, 0.0, 6.0)));
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(1.0, 0.9, 0.75), brightness: 380.0, ..default() });
     commands.spawn((
-        DirectionalLight { color: Color::srgb(1.0, 0.9, 0.72), illuminance: 3200.0, shadow_maps_enabled: false, ..default() },
+        WorldAssetRoot(scene(&assets, "models/sky.glb".into())),
+        Transform::from_xyz(9.0, 0.0, 6.0),
+    ));
+    commands.insert_resource(GlobalAmbientLight {
+        color: Color::srgb(1.0, 0.9, 0.75),
+        brightness: 380.0,
+        ..default()
+    });
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(1.0, 0.9, 0.72),
+            illuminance: 3200.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
         Transform::from_xyz(-6.0, 14.0, -4.0).looking_at(Vec3::ZERO, Vec3::Y),
         Sun,
     ));
     commands.spawn((
         Camera3d::default(),
         camera_bundle(&canvas),
-        Projection::Perspective(PerspectiveProjection { fov: 42f32.to_radians(), near: 0.1, far: 400.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection {
+            fov: 42f32.to_radians(),
+            near: 0.1,
+            far: 400.0,
+            ..default()
+        }),
         Exposure::BLENDER,
         DistanceFog {
             color: Color::srgb(0.98, 0.84, 0.62),
@@ -223,7 +247,17 @@ pub fn rebuild(
         // taht hep doğuya (isyana) bakar
         let turn = if *t == Terrain::Throne { -FRAC_PI_2 } else { turn };
         commands.spawn((
-            WorldAssetRoot(scene(&assets, format!("models/tiles/{}_{variant}.glb", t.model()))),
+            WorldAssetRoot(scene(
+                &assets,
+                format!(
+                    "models/tiles/{}_{variant}.glb",
+                    if b.setup.second_age() && *t == Terrain::Pillars {
+                        "city"
+                    } else {
+                        t.model()
+                    }
+                ),
+            )),
             Transform::from_translation(p).with_rotation(Quat::from_rotation_y(turn)),
             BoardItem,
         ));
@@ -241,23 +275,35 @@ pub fn rebuild(
         if !u.alive() {
             continue;
         }
-        spawn_unit(&mut commands, &assets, &kit, u.id, u.kind, u.side, u.hex);
+        spawn_unit(&mut commands, &assets, &kit, u.id, u.kind, u.side, u.hex, b.setup.second_age());
     }
 }
 
-fn spawn_unit(commands: &mut Commands, assets: &AssetServer, kit: &Kit, id: u32, kind: Kind, side: Side, at: Hex) {
+fn spawn_unit(commands: &mut Commands, assets: &AssetServer, kit: &Kit, id: u32, kind: Kind, side: Side, at: Hex, age: bool) {
+    let model = match (age, kind) {
+        (true, Kind::Guard) => "human_guard",
+        (true, Kind::Archer) => "human_archer",
+        (true, Kind::RedDemon) => "nephilim",
+        _ => kind.model(),
+    };
     let yaw = if side == Side::Heaven { FRAC_PI_2 } else { -FRAC_PI_2 };
     let s = model_scale(kind);
     commands
         .spawn((
-            UnitView { id, side, dying: None, yaw, phase: id as f32 * 1.37 },
+            UnitView {
+                id,
+                side,
+                dying: None,
+                yaw,
+                phase: id as f32 * 1.37,
+            },
             Transform::from_translation(hex_pos(at)),
             Visibility::default(),
             BoardItem,
         ))
         .with_children(|p| {
             p.spawn((
-                WorldAssetRoot(scene(assets, format!("models/{}.glb", kind.model()))),
+                WorldAssetRoot(scene(assets, format!("models/{model}.glb"))),
                 Transform::from_scale(Vec3::splat(s)).with_rotation(Quat::from_rotation_y(yaw)),
             ));
             p.spawn((
@@ -279,6 +325,10 @@ pub fn camera_control(
     mut rig: ResMut<CamRig>,
     mut cam: Query<&mut Transform, With<MainCamera>>,
     rec: Option<Res<crate::rec::Rec>>,
+    game: Res<Game>,
+    dice: Res<DiceShow>,
+    mut cinema: Local<bool>,
+    banner: Res<Banner>,
 ) {
     let dt = time.delta_secs();
     // fragman kaydı: betikli kamera yolu
@@ -321,6 +371,31 @@ pub fn camera_control(
     rig.yaw_now += (rig.yaw - rig.yaw_now) * k;
     rig.dist_now += (rig.dist - rig.dist_now) * k;
     let Ok(mut t) = cam.single_mut() else { return };
+    if keys.just_pressed(KeyCode::KeyC) {
+        *cinema = !*cinema;
+    }
+    if *cinema
+        && *screen == Screen::Battle
+        && let Some(c) = dice.combat()
+    {
+        let pos = |id| game.battle.units.iter().find(|u| u.id == id).map(|u| hex_pos(u.hex));
+        if let (Some(a), Some(b)) = (pos(c.attacker), pos(c.defender)) {
+            let mid = (a + b) * 0.5 + Vec3::Y * 0.6;
+            let eye = mid + Vec3::Y * 3.6 + (a - b).cross(Vec3::Y).normalize_or_zero() * 6.;
+            *t = Transform::from_translation(eye).looking_at(mid, Vec3::Y);
+            return;
+        }
+    }
+    if *screen == Screen::Battle && game.battle.setup.chapter > 0 && (game.actions.is_empty() || game.battle.winner.is_some()) && banner.ttl > 0. {
+        let end = game.battle.winner.is_some();
+        let f = if end { 0.55 } else { ((banner.ttl - 1.) / 3.).clamp(0., 1.) };
+        let angle = rig.yaw_now + if end { time.elapsed_secs() * 0.2 } else { f * 0.45 };
+        let pitch = (52. - f * 23.).to_radians();
+        let target = Vec3::new(rig.target.x, 0., rig.target.y);
+        let back = Quat::from_rotation_y(angle) * Vec3::new(0., pitch.sin(), pitch.cos());
+        *t = Transform::from_translation(target + back * rig.dist_now * (1. - f * 0.3)).looking_at(target, Vec3::Y);
+        return;
+    }
     let pitch = 52f32.to_radians();
     let target = Vec3::new(rig.target.x, 0.0, rig.target.y);
     let back = Quat::from_rotation_y(rig.yaw_now) * Vec3::new(0.0, pitch.sin(), pitch.cos());
@@ -379,7 +454,10 @@ pub fn pick(
 /// Yürüyüşü başlatır: birlik yolu karo karo izler.
 fn start_walk(commands: &mut Commands, views: &Query<(Entity, &UnitView)>, id: u32, path: &[Hex]) {
     if let Some((e, _)) = views.iter().find(|(_, v)| v.id == id) {
-        commands.entity(e).insert(Walk { path: path.iter().map(|h| hex_pos(*h)).collect(), at: 1 });
+        commands.entity(e).insert(Walk {
+            path: path.iter().map(|h| hex_pos(*h)).collect(),
+            at: 1,
+        });
     }
 }
 
@@ -393,7 +471,23 @@ fn do_action(
     sfx: &mut Sfx,
     fx: &mut FxQueue,
 ) {
+    if let Some(client) = game.duel.as_mut() {
+        if crate::sim::save::apply(&mut game.battle.clone(), action) {
+            client.submit(game.actions.len(), action);
+        }
+        return;
+    }
     match action {
+        Action::Command { unit, target } => {
+            if game.battle.command(unit, target) {
+                game.actions.push(action);
+                game.selected = None;
+                sfx.play(Cue::Turn, 0.7, 1.1);
+                if unit != target && !lang::en() {
+                    sfx.play(Cue::Voice(if game.battle.active == Side::Rebel { 1 } else { 0 }), 0.85, 1.);
+                }
+            }
+        }
         Action::Deploy { unit, to } => {
             if game.battle.deploy(unit, to) {
                 game.actions.push(action);
@@ -418,12 +512,30 @@ fn do_action(
             }
         }
         Action::Attack { unit, target } => {
+            let forts = game.battle.map.values().filter(|t| **t == Terrain::Pillars).count();
             if let Some(c) = game.battle.attack(unit, target) {
                 game.actions.push(action);
-                let a = game.battle.units.iter().find(|u| u.id == c.attacker).map(|u| u.side).unwrap_or(Side::Heaven);
-                let d = game.battle.units.iter().find(|u| u.id == c.defender).map(|u| u.side).unwrap_or(Side::Rebel);
+                let a = game
+                    .battle
+                    .units
+                    .iter()
+                    .find(|u| u.id == c.attacker)
+                    .map(|u| u.side)
+                    .unwrap_or(Side::Heaven);
+                let d = game
+                    .battle
+                    .units
+                    .iter()
+                    .find(|u| u.id == c.defender)
+                    .map(|u| u.side)
+                    .unwrap_or(Side::Rebel);
                 let line = if lang::en() {
-                    format!("{} » {} · {} damage", game.unit_name(c.attacker), game.unit_name(c.defender), c.strike.damage)
+                    format!(
+                        "{} » {} · {} damage",
+                        game.unit_name(c.attacker),
+                        game.unit_name(c.defender),
+                        c.strike.damage
+                    )
                 } else {
                     format!(
                         "{} » {}: {} hasar{}",
@@ -440,8 +552,13 @@ fn do_action(
                         fx.push(Fx::Bolt { from, to, side: a });
                     }
                 }
+                if game.battle.map.values().filter(|t| **t == Terrain::Pillars).count() != forts {
+                    game.generation += 1;
+                }
                 dice.start(c.clone(), a, d);
-                if game.control(a) == Control::Ai {
+                if c.strike.damage >= 4 || c.strike.killed {
+                    dice.speed = 0.8;
+                } else if game.control(a) == Control::Ai {
                     dice.speed = 1.6;
                 }
                 last.0 = Some(c);
@@ -449,7 +566,11 @@ fn do_action(
         }
         Action::EndTurn => {
             game.selected = None;
+            let count = game.battle.units.len();
             game.battle.end_turn();
+            if game.battle.units.len() != count {
+                game.generation += 1;
+            }
             game.actions.push(action);
             crate::store::write(game);
         }
@@ -486,12 +607,25 @@ pub fn input(
             game.selected = None;
         } else {
             crate::store::write(&game);
+            game.duel = None;
+            game.started = false;
             *screen = Screen::Menu;
         }
         return;
     }
     if game.battle.winner.is_some() {
         if keys.just_pressed(KeyCode::Enter) {
+            if game.duel.is_none()
+                && game.playback.is_none()
+                && let Some(s) = game.battle.next_chapter()
+            {
+                let mode = game.mode;
+                game.reset(s, mode);
+                game.started = true;
+                crate::store::write(&game);
+                return;
+            }
+            game.duel = None;
             // seferde sefer ekranına, tek savaşta menüye
             if game.campaign.is_some() {
                 crate::sefer::prepare(&mut game);
@@ -522,16 +656,49 @@ pub fn input(
         let side = game.battle.active;
         let ready: Vec<u32> = game.battle.alive(side).filter(|u| !u.attacked).map(|u| u.id).collect();
         if !ready.is_empty() {
-            let i = game.selected.and_then(|s| ready.iter().position(|r| *r == s)).map(|i| (i + 1) % ready.len()).unwrap_or(0);
+            let i = game
+                .selected
+                .and_then(|s| ready.iter().position(|r| *r == s))
+                .map(|i| (i + 1) % ready.len())
+                .unwrap_or(0);
             game.selected = Some(ready[i]);
             sfx.play(Cue::Select, 0.4, 1.0);
         }
         return;
     }
+    if keys.just_pressed(KeyCode::KeyV)
+        && let Some(unit) = game.selected
+    {
+        let target = if game.battle.unit(unit).is_some_and(|u| u.kind.is_leader()) {
+            game.hover.and_then(|h| game.battle.unit_at(h)).map_or(unit, |u| u.id)
+        } else {
+            unit
+        };
+        do_action(
+            Action::Command { unit, target },
+            &mut game,
+            &mut commands,
+            &views,
+            &mut dice,
+            &mut last,
+            &mut sfx,
+            &mut fx,
+        );
+        return;
+    }
     if keys.just_pressed(opts.skill())
         && let (Some(unit), Some(to)) = (game.selected, game.hover)
     {
-        do_action(Action::Skill { unit, to }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+        do_action(
+            Action::Skill { unit, to },
+            &mut game,
+            &mut commands,
+            &views,
+            &mut dice,
+            &mut last,
+            &mut sfx,
+            &mut fx,
+        );
         return;
     }
     if !mouse.just_pressed(MouseButton::Left) {
@@ -542,19 +709,46 @@ pub fn input(
     let at = game.battle.unit_at(h).map(|u| (u.id, u.side, u.attacked));
     if let Some(sel) = game.selected {
         if keys.pressed(KeyCode::ShiftLeft) && game.battle.deploying() {
-            do_action(Action::Deploy { unit: sel, to: h }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+            do_action(
+                Action::Deploy { unit: sel, to: h },
+                &mut game,
+                &mut commands,
+                &views,
+                &mut dice,
+                &mut last,
+                &mut sfx,
+                &mut fx,
+            );
             return;
         }
         if let Some((target, s, _)) = at
             && s != side
             && game.battle.can_attack(sel, target)
         {
-            do_action(Action::Attack { unit: sel, target }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+            do_action(
+                Action::Attack { unit: sel, target },
+                &mut game,
+                &mut commands,
+                &views,
+                &mut dice,
+                &mut last,
+                &mut sfx,
+                &mut fx,
+            );
             game.selected = None;
             return;
         }
         if at.is_none() && game.battle.reachable(sel).contains_key(&h) {
-            do_action(Action::Move { unit: sel, to: h }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+            do_action(
+                Action::Move { unit: sel, to: h },
+                &mut game,
+                &mut commands,
+                &views,
+                &mut dice,
+                &mut last,
+                &mut sfx,
+                &mut fx,
+            );
             // saldıracak kimse yoksa seçim kalkar
             if game.battle.targets(sel).is_empty() && (game.battle.used || !game.battle.map.keys().any(|h| game.battle.valid_skill(sel, *h))) {
                 game.selected = None;
@@ -583,6 +777,22 @@ pub fn ai_drive(
     mut fx: ResMut<FxQueue>,
     shot: Res<crate::Shot>,
 ) {
+    if game.duel.is_some() {
+        if busy(&dice, &walkers) || game.battle.winner.is_some() {
+            return;
+        }
+        if let Some(action) = game.duel.as_mut().and_then(|c| c.receive()) {
+            let mut client = game.duel.take().unwrap();
+            client.pending = false;
+            if action == Action::EndTurn {
+                game.playback = Some(Default::default());
+            }
+            do_action(action, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+            game.playback = None;
+            game.duel = Some(client);
+        }
+        return;
+    }
     if !game.started || game.battle.winner.is_some() || game.control(game.battle.active) != Control::Ai || busy(&dice, &walkers) {
         return;
     }
@@ -590,7 +800,12 @@ pub fn ai_drive(
     if game.ai_wait > 0.0 {
         return;
     }
-    let action = ai::next_action(&game.battle);
+    let action = if let Some(queue) = game.playback.as_mut() {
+        let Some(a) = queue.pop_front() else { return };
+        a
+    } else {
+        ai::next_action(&game.battle)
+    };
     if std::env::var_os("EW_TRACE").is_some() {
         info!("YZ: {action:?}");
     }
@@ -624,28 +839,61 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
         }
         match e {
             Event::TurnStart { side, round } => {
+                if *round == 1 && game.started && !lang::en() {
+                    let voice = if game.battle.setup.mission == crate::sim::orders::Mission::Flood && *side == Side::Heaven {
+                        3
+                    } else {
+                        4 + side.index()
+                    };
+                    sfx.play(Cue::Voice(voice), 0.85, 1.);
+                }
                 let who = if game.mode == crate::Mode::Play(*side) || game.mode == crate::Mode::HotSeat {
                     lang::tr("Senin sıran", "Your turn")
                 } else {
                     lang::tr("Karşı taraf", "Opponent")
                 };
-                banner.show(localized!("TUR {round} · {}", "ROUND {round} · {}", lang::side(*side).to_uppercase()), who, side_color(*side), 1.6);
+                banner.show(
+                    localized!("TUR {round} · {}", "ROUND {round} · {}", lang::side(*side).to_uppercase()),
+                    who,
+                    side_color(*side),
+                    1.6,
+                );
+                if *round == 1 && *side == Side::Heaven && game.battle.setup.chapter != 0 {
+                    let (name, story) = lang::chapter(game.battle.setup.chapter);
+                    banner.show(name, story, HEAVEN_GOLD, 4.0);
+                }
                 sfx.play(Cue::Turn, 0.5, if *side == Side::Heaven { 1.0 } else { 0.8 });
             }
             Event::BloodMoon => {
                 banner.show(
                     lang::tr("KIZIL AY", "BLOOD MOON"),
-                    lang::tr("Gökler kan yağmuruyla sulanıyor. İsyan +1 saldırı zarı.", "Blood rains down. Rebels gain one attack die."),
+                    lang::tr(
+                        "Gökler kan yağmuruyla sulanıyor. İsyan +1 saldırı zarı.",
+                        "Blood rains down. Rebels gain one attack die.",
+                    ),
                     REBEL_RED,
                     2.6,
                 );
                 sfx.play(Cue::Defect, 0.4, 1.3);
             }
+            Event::Doubt { unit, level: 3 } => banner.show(
+                game.unit_name(*unit),
+                lang::tr("Şüphe 3/4 · V ile diren", "Doubt 3/4 · V to resist"),
+                REBEL_RED,
+                2.2,
+            ),
             Event::Defected { unit } => {
+                if !lang::en() {
+                    sfx.play(Cue::Voice(2), 0.85, 1.);
+                }
                 let name = game.unit_name(*unit);
                 banner.show(
                     localized!("{} SAF DEĞİŞTİRDİ", "{} DEFECTED", name.to_uppercase()),
-                    lang::tr("Şüphe galip geldi.", "A change of allegiance."),
+                    if game.battle.units.iter().any(|u| u.id == *unit && u.kind == Kind::Azazel) {
+                        lang::tr("Michael, artık emirlerini duymayacağım.", "Michael, I will hear your orders no more.")
+                    } else {
+                        lang::tr("Kardeşlerim, beni bağışlayın.", "Forgive me, brothers.")
+                    },
                     REBEL_RED,
                     3.0,
                 );
@@ -653,7 +901,23 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
                 fx.push(Fx::Defect { unit: *unit });
             }
             Event::Victory { side, reason } => {
-                banner.show(localized!("{} KAZANDI", "{} WON", lang::side(*side).to_uppercase()), lang::reason(*reason), side_color(*side), 9999.0);
+                banner.show(
+                    localized!("{} KAZANDI", "{} WON", lang::side(*side).to_uppercase()),
+                    match game.battle.setup.chapter {
+                        1 | 2 if game.playback.is_none() => lang::tr("Enter · Sonraki bölüm", "Enter · Next chapter"),
+                        3 if *side == Side::Heaven => lang::tr(
+                            "Tufan çekildi. Tepedeki insanlar yeni bir şehir kurdu.",
+                            "The flood receded. The survivors founded a city.",
+                        ),
+                        3 => lang::tr(
+                            "Sular çekildiğinde tepede yalnız devler kaldı.",
+                            "Only giants remained when the waters receded.",
+                        ),
+                        _ => lang::reason(*reason),
+                    },
+                    side_color(*side),
+                    9999.0,
+                );
             }
             _ => {}
         }
@@ -711,6 +975,7 @@ pub fn sync_units(
     game: Res<Game>,
     dice: Res<DiceShow>,
     kit: Res<Kit>,
+    mut visibility: Query<&mut Visibility, With<UnitView>>,
     mut views: Query<(Entity, &mut UnitView, &mut Transform, &Children, Option<&Walk>, Option<&mut Shake>)>,
     mut models: Query<&mut Transform, (Without<UnitView>, Without<Ring>)>,
     mut rings: Query<&mut MeshMaterial3d<StandardMaterial>, With<Ring>>,
@@ -727,7 +992,10 @@ pub fn sync_units(
                 continue;
             }
             if v.dying.is_none() {
-                fx.push(Fx::Death { at: t.translation, side: v.side });
+                fx.push(Fx::Death {
+                    at: t.translation,
+                    side: v.side,
+                });
             }
             let k = v.dying.get_or_insert_with(|| {
                 sfx.play(Cue::Death, 0.7, 1.0);
@@ -739,13 +1007,19 @@ pub fn sync_units(
             t.scale = Vec3::splat((1.0 - k * 1.1).max(0.05));
             t.rotate_y(dt * 6.0);
             if k > 0.9 {
-                commands.entity(e).despawn();
+                t.translation.y = 0.05;
+                t.rotation = Quat::from_rotation_x(PI / 2.);
+                t.scale = Vec3::splat(0.52);
+                commands.entity(e).remove::<UnitView>();
             }
             continue;
         }
         let u = unit.expect("birlik");
+        if let Ok(mut vis) = visibility.get_mut(e) {
+            *vis = if game.sees(u) { Visibility::Inherited } else { Visibility::Hidden };
+        }
         if walking.is_none() {
-            let goal = hex_pos(u.hex);
+            let goal = hex_pos(u.hex) + Vec3::Y * if game.battle.flies(u) { 0.6 + 0.1 * (t_now * 2.).sin() } else { 0. };
             // saldırı hamlesi: vuran hedefe doğru atılıp geri çekilir (menzilli
             // olan hafifçe geri teper); zarlar havadayken
             let mut lunge = Vec3::ZERO;
@@ -793,10 +1067,11 @@ pub fn sync_units(
                 let want = Quat::from_rotation_y(v.yaw);
                 m.rotation = m.rotation.slerp(want, (dt * 8.0).min(1.0));
             }
-            if let Ok(mut r) = rings.get_mut(c)
-                && v.side != u.side
-            {
-                r.0 = kit.rings[u.side.index()].clone();
+            if let Ok(mut r) = rings.get_mut(c) {
+                let side = if u.doubt >= 3 && (t_now * 5.).sin() > 0. { Side::Rebel } else { u.side };
+                if r.0 != kit.rings[side.index()] {
+                    r.0 = kit.rings[side.index()].clone();
+                }
             }
         }
         if v.side != u.side {
@@ -804,7 +1079,17 @@ pub fn sync_units(
         }
         // tur başında yön tazelemesi yok; bitmiş birlik biraz çöker
         let done = u.attacked && game.battle.active == u.side;
-        let want = if done { 0.92 } else { 1.0 };
+        let mut want = if done { 0.92 } else { 1.0 };
+        if game.battle.setup.second_age() && u.kind == Kind::RedDemon {
+            want *= 1.6;
+        }
+        if u.kind.is_leader() && dice.combat().is_some_and(|c| c.attacker == v.id) {
+            let arc = (dice.t.min(1.) * PI).sin();
+            t.translation.y += arc * if u.side == Side::Heaven { 0.85 } else { 0.32 };
+            t.rotation = Quat::from_rotation_y(if u.side == Side::Rebel { dice.t.min(1.) * TAU } else { 0. });
+        } else {
+            t.rotation = Quat::IDENTITY;
+        }
         t.scale = t.scale.lerp(Vec3::splat(want), (dt * 6.0).min(1.0));
     }
 }
@@ -820,8 +1105,11 @@ pub fn marks(
     let b = &game.battle;
     let show = game.human_turn() && !busy(&dice, &walkers);
     let reach = game.selected.filter(|_| show).map(|s| b.reachable(s)).unwrap_or_default();
-    let targets: Vec<Hex> =
-        game.selected.filter(|_| show).map(|s| b.targets(s).iter().filter_map(|t| b.unit(*t).map(|u| u.hex)).collect()).unwrap_or_default();
+    let targets: Vec<Hex> = game
+        .selected
+        .filter(|_| show)
+        .map(|s| b.targets(s).iter().filter_map(|t| b.unit(*t).map(|u| u.hex)).collect())
+        .unwrap_or_default();
     let sel_hex = game.selected.and_then(|s| b.unit(s)).map(|u| u.hex);
     for (m, mut vis, mut mat) in &mut q {
         let h = m.0;
@@ -829,6 +1117,12 @@ pub fn marks(
             Some(3)
         } else if targets.contains(&h) {
             Some(1)
+        } else if game.started && b.objective(h) {
+            Some(3)
+        } else if b.flooded(h) {
+            Some(5)
+        } else if b.unit_at(h).is_some_and(|u| game.sees(u) && b.evacuate.contains(&u.id)) {
+            Some(2)
         } else if reach.contains_key(&h) {
             Some(0)
         } else if game.hover == Some(h) && game.started {
@@ -873,7 +1167,11 @@ pub fn find_joints(
             _ => continue,
         };
         if let Some(owner) = parents.iter_ancestors(e).find(|a| owners.contains(*a)) {
-            commands.entity(e).insert(Joint { part, rest: t.rotation, owner });
+            commands.entity(e).insert(Joint {
+                part,
+                rest: t.rotation,
+                owner,
+            });
         }
     }
 }
@@ -917,7 +1215,13 @@ pub fn weather(
     }
     if let Ok((mut fog, mut fx)) = cam.single_mut() {
         fog.color = mixc(Vec3::new(0.98, 0.84, 0.62), Vec3::new(0.55, 0.08, 0.05));
-        fx.flash = 0.12 * m * (0.6 + 0.4 * (time.elapsed_secs() * 1.3).sin());
+        let storm = game.battle.setup.mission == crate::sim::orders::Mission::Flood;
+        let lightning = if storm {
+            (1. - time.elapsed_secs().rem_euclid(7.3) * 4.).max(0.) * 0.35
+        } else {
+            0.
+        };
+        fx.flash = lightning + 0.12 * m * (0.6 + 0.4 * (time.elapsed_secs() * 1.3).sin());
     }
     clear.0 = mixc(Vec3::new(0.95, 0.8, 0.6), Vec3::new(0.45, 0.05, 0.04));
     let _ = (TAU, SQRT3);

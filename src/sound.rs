@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cue {
+    Voice(usize),
     Step,
     Select,
     Dice,
@@ -18,6 +19,7 @@ pub enum Cue {
 
 #[derive(Resource)]
 pub struct Sfx {
+    voices: [Handle<AudioSource>; 6],
     muted: bool,
     queue: Vec<(Cue, f32, f32)>,
     steps: Vec<Handle<AudioSource>>,
@@ -41,6 +43,7 @@ impl Sfx {
     fn handle(&mut self, cue: Cue) -> Handle<AudioSource> {
         self.n = self.n.wrapping_add(1);
         match cue {
+            Cue::Voice(i) => self.voices[i].clone(),
             Cue::Step => self.steps[self.n % self.steps.len()].clone(),
             Cue::Select => self.select.clone(),
             Cue::Dice => self.dice[self.n % 2].clone(),
@@ -66,11 +69,21 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, shot: Res<crate::
     let muted = shot.active() || std::env::var("EW_MUTE").ok().as_deref() == Some("1");
     let load = |name: &str| assets.load::<AudioSource>(format!("sfx/{name}.wav"));
     if !muted {
-        for (layer, file) in [(Layer::Map, "journey"), (Layer::End, "finale"), (Layer::Music, "music"), (Layer::Moon, "moon")] {
-            commands.spawn((AudioPlayer::new(load(file)), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)), layer));
+        for (layer, file) in [
+            (Layer::Map, "journey"),
+            (Layer::End, "finale"),
+            (Layer::Music, "music"),
+            (Layer::Moon, "moon"),
+        ] {
+            commands.spawn((
+                AudioPlayer::new(load(file)),
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
+                layer,
+            ));
         }
     }
     commands.insert_resource(Sfx {
+        voices: ["ew-oath", "ew-whisper", "ew-defection", "ew-flood", "ew-heaven", "ew-rebel"].map(load),
         muted,
         queue: Vec::new(),
         steps: (0..4).map(|k| load(&format!("step{k}"))).collect(),
@@ -99,7 +112,9 @@ pub fn play(
         let handle = sfx.handle(cue);
         commands.spawn((
             AudioPlayer::new(handle),
-            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume * opts.values[0] as f32 / 4.)).with_speed(speed),
+            PlaybackSettings::DESPAWN
+                .with_volume(Volume::Linear(volume * opts.values[0] as f32 / 4.))
+                .with_speed(speed),
         ));
     }
     let k = (time.delta_secs() * 1.5).min(1.0);
