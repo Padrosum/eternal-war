@@ -1,10 +1,9 @@
 # The Being One: Eternal War
 
-Yeni Yaratılış'ın birinci çağı: göklerde Michael'ın ordusu ile Lucifer'ın isyanı,
-cephe cephe. Üstten açılı 2.5D kamera, altıgen tahta, sıra tabanlı savaş ve
-d6 zar havuzu. Görüntü [Infernal Till](https://github.com/Padrosum/infernal-till)'in
-PS2 hattı ve şeytanlarıyla; melekler, karolar ve zarlar aynı Blender araçlarıyla
-başsız üretilir.
+Yeni Yaratılış evreninde Michael'ın Göksel Ordusu'na veya Lucifer'ın İsyanı'na komuta et.
+Birinci Çağ'da göklerin hâkimiyeti için savaş, İkinci Çağ'da yükselen sulardan önce
+ordunu yüksek zemine çıkar. Savaşlar altıgen haritada sıra tabanlı oynanır.
+Her saldırıda arazi, komutanlar ve kuşatma düzeni kaç d6 atacağını belirler.
 
 [![Fragmanı izle](docs/trailer.jpg)](docs/trailer.mp4)
 
@@ -14,9 +13,72 @@ modundan, anlatıcı yerel Kokoro-82M; yeniden üretmek için [trailer/README.md
 
 ![Savaş](docs/savas.png)
 
-## Yeni görevler
+## v1.0.0 sonrası yenilikler
 
-Menüde **M** görevleri, **2** İkinci Çağ’ı, **J** ordu kurmayı, **Y** haftalık mücadeleyi ve **P** son savaşın tekrarını açar. [Kontroller, savaş meclisi ve yerel ağ düellosu](docs/sonrasi.md).
+> Bu özellikler GitHub'daki `main` dalında. v1.0.0 indirme paketleri önceki sürümü içeriyor.
+> Yeni içeriği denemek için [kaynak koddan çalıştır](#derleme).
+
+### İkinci Çağ
+
+Ana menüde ordu alışverişi kapalıyken **2** tuşuna bas. Birinci Çağ seferinin
+son ekranında **2** ile devam edersen gazilerin, yaraların ve saf değiştiren
+meleklerin de yeni çağa geçer.
+
+| Bölüm | Göksel Ordu'nun hedefi |
+| --- | --- |
+| Gözcüler | Batı kapısını sekiz tur boyunca savun. |
+| Nephilim | İşaretli üç yaralıdan ikisini doğu sınırına ulaştır. |
+| Tufan | Dokuzuncu turun sonunda merkezdeki tepeyi elinde tut. |
+
+Her çift turda su, haritanın kenarlarından merkeze doğru bir halka ilerler.
+Su altında kalan birlikler her yeni turda iki can kaybeder. İnsan muhafızlar
+ve okçular yalnızca bir can kaybeder. Gözcüler sudaki hedeflere karşı iki ek
+saldırı zarı atar.
+
+![Tufan bölümünde insan birlikleri ve Nephilimler surlu şehirlerin arasındaki tepe için savaşıyor](docs/tufan.png)
+
+### Dokuz yeni tek savaş seçeneği
+
+Menüde **M** ile görevi seçip **Tek Savaş** satırında **Enter**'a bas.
+Sadakat, Son Direniş, Suikast, Refakat, Mühürler, Tahliye, Geçit, Tufan
+ve Sonsuz Dalga arasından seçim yapabilirsin. Özel görevlerde taht ve
+komutanın düşmesiyle ilgili klasik zafer kuralları devre dışı kalır.
+
+- **Sadakat** görevinde Azazel'i altı tur boyunca hayatta ve kendi safında tut.
+  Şüphe 3/4'e ulaştığında birliğin halkası yanıp söner. **V** ile saldırı
+  hakkından vazgeçip şüpheyi bir puan azaltabilirsin. Michael iki karo içinden
+  yemin ettirebilir. Lucifer'in fısıltısı bir sonraki turda etkisini gösterir.
+- **Cephe taktikleri** arasında arkadan saldırı, mermer zeminden saldırı,
+  uçan birliklerle düşman hattını aşma ve savunma noktalarını yıkma var.
+  Yaralı erler yakında bir kahraman yoksa paniğe kapılabilir.
+- **Savaş meclisinde** her galibiyet bir XP kazandırır. Sefer haritasında
+  **Tab** ile komutan kartlarını gez, **U** ile Muhafız, Yargıç veya Başkomutan
+  yolunu seç. **I** ile kutsal kılıç, lanetli balta veya protez tak.
+  Lanetli balta iki saldırı zarı ekler ama bir savunma zarına mal olur.
+- **Görüntü ve ses** güncellemesi insan muhafız, okçu ve Nephilim modelleri,
+  iki surlu şehir modeli, altı Türkçe replik, ağır çekim, yağmur ve kül
+  efektleri ekler.
+
+### Özel savaş ve tekrar
+
+| Nerede | Tuş | İşlev |
+| --- | --- | --- |
+| Ana menü | **J** | Ordu alışverişini aç veya kapat. **1–8** ile birlik al, **Sol Shift + 1–8** ile çıkar. |
+| Ana menü | **I** | İmlecin altındaki karonun zeminini değiştir. |
+| Ana menü | **O** | Savaş sisini aç veya kapat. |
+| Ana menü | **F6** / **F7** | Paylaşılabilir savaş kurulumunu `.battle` dosyasına yaz veya dosyadan yükle. |
+| Ana menü | **Y** | Haftanın ortak harita, tohum ve görev ayarlarını seç. |
+| Ana menü | **P** | Seçili yuvada tamamlanan son yerel savaşı izle. |
+| Savaş | **C** | Sinematik çatışma kamerasını aç veya kapat. |
+
+### Yerel ağ düellosu
+
+İki oyuncu ve seyirciler ayrı davet kodlarıyla bağlanır. Sunucu açık kaldığı
+sürece aynı kodla maça yeniden katılabilirsin. Sunucuda oyuncu adları
+tanımlanırsa galibiyetler, mağlubiyetler ve Elo puanları yerel lige kaydedilir.
+Bağlantı şifresizdir. Yalnızca güvendiğin yerel ağda kullan.
+
+[Görevlerin tüm kuralları, ordu bütçeleri ve düello kurulumu](docs/sonrasi.md)
 
 ## Oynanış
 
@@ -32,7 +94,7 @@ Menüde **M** görevleri, **2** İkinci Çağ’ı, **J** ordu kurmayı, **Y** h
   meleklerin safında başlar ama şüphelidir: yanlarında dost düştükçe ve Kızıl Ay'da
   şüpheleri büyür, 4'e ulaşınca isyana geçerler. Michael yanlarındaysa "Korkma!"
   der, şüphe azalır.
-- **Zafer:** karşı orduyu yok et, komutanı düşür (kapatılabilir) ya da mecliste
+- **Klasik savaşta zafer:** karşı orduyu yok et, komutanı düşür (kapatılabilir) ya da mecliste
   isyan olarak tahtı üç tur tut. 20 tur dolunca meydanda güçlü olan kazanır.
 
 ## Cehennem efendileri
@@ -69,7 +131,7 @@ bölgedeki savaşın haritasını belirler.
 - Başkenti düşen kaybeder. Düşmezse 10 savaştan sonra toprak farkına göre:
   **Düşüş**, **Sonsuz Savaş** ya da **Gökler Bölündü**.
 
-## v1.0.0 ile oynamak
+## Öğretici ve temel kontroller
 
 Menüde **T** öğretici savaş açar. **H** dört ders arasında ilerler. Öğretici kayıt yuvalarına dokunmaz. **Z** ile Er, Komutan ve Başmelek arasında geçiş yap. **K** ile üç kayıt yuvasından birini seç. **F2** ile ayarlar panelini açıp yön tuşlarıyla değişiklik yap. Yetenek ve tur bitirme tuşları için üçer seçenek var. Oyun arayüzünü İngilizceye çevirebilirsin. Hikâye arşivi Türkçe kalır.
 
@@ -81,9 +143,13 @@ Menüde **T** öğretici savaş açar. **H** dört ders arasında ilerler. Öğr
 - Haritada **V** ile olay teklifini kabul et veya reddet. Pınar her tur can verir, kale savunana zar ekler, geçidi ele geçirmek arka arkaya en fazla bir ek saldırı verir. Sağ çıkan komutanlar Gazi unvanıyla bir saldırı zarı kazanır. Sefer sonunda **H** ile tarihçeyi sayfala.
 - Kumandada yön takımıyla gezin. Alt düğme seçer, sağ düğme geri döner, sol düğme sıradaki birliği seçer, üst düğme yeteneği kullanır. Sağ omuz turu bitirir, sol omuz olayı değiştirir, Start ayarları açar.
 
-[Oynanış videosu](docs/v1/gameplay.mp4) · [Çevrim içi değerlendirmesi](docs/v1/cevrimici.md)
+[Oynanış videosu](docs/v1/gameplay.mp4) · [v1.0.0 dönemindeki çevrim içi oyun araştırması](docs/v1/cevrimici.md)
 
 ## Kayıt
+
+`main` dalında oyun, seçilen yuvada henüz v5 kaydı yoksa geçerli v4 kaydını
+ilk kullanımda yeni dosyaya kopyalar. Özgün `kayit-v4-N.txt` dosyası korunur.
+**P** ile izlediğin tekrarlar kayıt yuvasını değiştirmez.
 
 Oyun her tur sonunda, menüye dönerken ve her cephe bitince kendini kaydeder;
 menüde **Kaldığın yerden sürdür** kaldığın yere döner. Kayıt, savaşın kurulumu
@@ -112,15 +178,17 @@ AppImage ve Windows kurulumu var. Yol haritası: [ROADMAP.md](ROADMAP.md).
 
 ## Derleme
 
+Depodaki hazır modeller ve seslerle oynamak için proje dizininde ilk komutu çalıştır.
+Blender 5 ve Python 3 kullanan `./build-assets.sh` görsel ve ses dosyalarını yeniden üretmek içindir.
+
 ```sh
-./build-assets.sh        # Blender 5 + python3: modeller, karolar, zarlar, sesler
-cargo run --release
+cargo run --release --locked
 cargo test --release     # kurallar, harita, yapay zekâ
 cargo test --release denge -- --ignored --nocapture   # cephe denge tablosu
 ```
 
 Ortam değişkenleri: `EW_MUTE=1` sessiz, `EW_SHOT=dosya.png` kendi kendine oynar ve
-çekim alır (`EW_SHOT_TIME`, `EW_SHOT_SCREEN=menu`, `EW_FRONT=0..3`, `EW_SEED`),
+çekim alır (`EW_SHOT_TIME`, `EW_SHOT_SCREEN=menu`, `EW_FRONT=0..3`, `EW_MISSION=0..9`, `EW_SEED`),
 `EW_TRACE=1` yapay zekâ eylemlerini yazar. Çekim için `EW_SHOT_SCREEN=sefer EW_SHOT_FRONTS=2` (yapay zekâyla oynanmış sefer), `EW_SHOT_MOON=1` (Kızıl Ay), `EW_SHOT_CARD=1` (birlik fişi), `EW_SHOT_SCREEN=kitap EW_SHOT_LORE=baal` ya da `cag:2` (lore ekranı).
 
 ## Destek
