@@ -5,8 +5,8 @@
 //! (Azrail 3+). Savunan `def + arazi` kadar atar, her 5+ bir isabeti keser.
 //! Yakın dövüşte sağ kalan savunan `atk − 1` zarla karşılık verir.
 
-use std::collections::{BTreeMap, BinaryHeap};
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use super::hex::Hex;
 use super::rng::Pcg32;
@@ -47,6 +47,9 @@ impl Unit {
 /// Zarlara eklenen ya da çıkarılan şey; arayüz okunur bir liste gösterir.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mod {
+    Veteran,
+    Fort,
+    Shield,
     Banner(Kind),
     Flank(u8),
     Terrain(Terrain, i8),
@@ -90,19 +93,46 @@ pub struct Combat {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    TurnStart { side: Side, round: u32 },
+    TurnStart {
+        side: Side,
+        round: u32,
+    },
     BloodMoon,
-    Healed { unit: u32, amount: u8 },
-    Doubt { unit: u32, level: u8 },
-    Calmed { unit: u32, level: u8 },
-    Defected { unit: u32 },
-    Died { unit: u32 },
+    Healed {
+        unit: u32,
+        amount: u8,
+    },
+    Doubt {
+        unit: u32,
+        level: u8,
+    },
+    Calmed {
+        unit: u32,
+        level: u8,
+    },
+    Defected {
+        unit: u32,
+    },
+    Died {
+        unit: u32,
+    },
     /// Beelzebub'un sinek bulutu: tur başı yarası.
-    Plague { unit: u32, amount: u8 },
+    Plague {
+        unit: u32,
+        amount: u8,
+    },
     /// Satan'ın fısıltısı: şüphe büyüdü.
-    Tempted { unit: u32 },
-    Holding { side: Side, turns: u8 },
-    Victory { side: Side, reason: WinReason },
+    Tempted {
+        unit: u32,
+    },
+    Holding {
+        side: Side,
+        turns: u8,
+    },
+    Victory {
+        side: Side,
+        reason: WinReason,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +208,9 @@ impl Carry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setup {
+    pub level: u8,
+    pub region: u8,
+    pub veterans: u32,
     pub front: Front,
     pub size: ArmySize,
     pub seed: u64,
@@ -192,12 +225,29 @@ pub struct Setup {
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { front: Front::Council, size: ArmySize::Medium, seed: 1, blood_moon: true, leader_rule: true, max_rounds: 20, carry: Carry::default(), lords: 0 }
+        Setup {
+            level: 1,
+            region: 0,
+            veterans: 0,
+            front: Front::Council,
+            size: ArmySize::Medium,
+            seed: 1,
+            blood_moon: true,
+            leader_rule: true,
+            max_rounds: 20,
+            carry: Carry::default(),
+            lords: 0,
+        }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Battle {
+    pub history: Vec<String>,
+    pub used: bool,
+    pub shield: Option<u32>,
+    pub sleep: Option<u32>,
+    pub fear: Option<u32>,
     pub setup: Setup,
     pub map: BTreeMap<Hex, Terrain>,
     pub units: Vec<Unit>,
@@ -218,6 +268,11 @@ impl Battle {
         let mut rng = Pcg32::new(setup.seed);
         let (cols, rows, map) = super::front::generate(setup.front, &mut rng);
         let mut b = Battle {
+            history: vec![],
+            used: false,
+            shield: None,
+            sleep: None,
+            fear: None,
             setup,
             map,
             units: Vec::new(),
@@ -268,9 +323,7 @@ impl Battle {
     /// Bu tur için hareket puanı (Cebrail'in borusu dahil).
     pub fn move_points(&self, u: &Unit) -> u8 {
         let base = u.kind.stats().mov;
-        let herald = self.alive(u.side).any(|o| {
-            o.id != u.id && o.kind.stats().ability == Ability::Herald && o.hex.distance(u.hex) <= 2
-        });
+        let herald = self.alive(u.side).any(|o| o.id != u.id && o.kind.stats().ability == Ability::Herald && o.hex.distance(u.hex) <= 2);
         let sloth = self.alive(u.side.other()).any(|o| o.kind.stats().ability == Ability::Sloth && o.hex.distance(u.hex) <= 1);
         (base + herald as u8).saturating_sub(sloth as u8).max(1)
     }
@@ -355,9 +408,144 @@ impl Battle {
 
     pub fn can_attack(&self, id: u32, target: u32) -> bool {
         let (Some(a), Some(d)) = (self.unit(id), self.unit(target)) else { return false };
-        !a.attacked && a.side == self.active && a.side != d.side && a.hex.distance(d.hex) <= a.kind.stats().range as i32
+        !a.attacked && a.side == self.active && a.side != d.side && self.in_range(a, a.hex, d.hex)
     }
 
+    pub fn deploying(&self) -> bool {
+        self.round == 1 && self.winner.is_none() && !self.used && self.alive(self.active).all(|u| !u.moved && !u.attacked)
+    }
+    pub fn deploy(&mut self, id: u32, to: Hex) -> bool {
+        let Some(u) = self.unit(id) else { return false };
+        let home = |h: Hex| if self.active == Side::Heaven { h.to_offset().0 < 3 } else { h.to_offset().0 >= self.cols - 3 };
+        if !self.deploying() || u.side != self.active || !home(u.hex) || !self.map.contains_key(&to) || !home(to) || self.unit_at(to).is_some() {
+            return false;
+        }
+        self.unit_mut(id).unwrap().hex = to;
+        true
+    }
+    pub fn in_range(&self, u: &Unit, at: Hex, to: Hex) -> bool {
+        let n = at.distance(to);
+        if n > u.kind.stats().range as i32 || (self.setup.front == Front::ShadowShore && n > 2) {
+            return false;
+        }
+        if self.setup.front != Front::Council || n <= 1 {
+            return true;
+        }
+        let (x, z) = at.world();
+        let (a, b) = to.world();
+        (1..n).all(|i| {
+            let t = i as f32 / n as f32;
+            self.map.get(&Hex::from_world(x + (a - x) * t, z + (b - z) * t)) != Some(&Terrain::Pillars)
+        })
+    }
+    pub fn skill(k: Kind) -> Option<&'static str> {
+        Some(match k {
+            Kind::Uriel => "Ateş · çevreye 2 yara",
+            Kind::Raphael => "Şifa · dosta +2 can",
+            Kind::Sentinel | Kind::Michael => "Kalkan · dosta +2 savunma",
+            Kind::Gabriel => "Işınlan · 4 karo",
+            Kind::Lucifer => "Korku · hareketi kes",
+            Kind::Mammon => "Rüşvet · yaralı eri al",
+            Kind::Baal => "Kurban · 1 can ver, 2 al",
+            Kind::Asmodeus => "Gazap · 3 yara",
+            Kind::Beelzebub => "Salgın · 2 yara",
+            Kind::Satan => "Ayart · +1 şüphe",
+            Kind::Astaroth => "Kehanet · kalkan kır",
+            Kind::Belphegor => "Uyku · tur atlat",
+            _ => return None,
+        })
+    }
+    pub fn valid_skill(&self, id: u32, to: Hex) -> bool {
+        let Some(u) = self.unit(id) else { return false };
+        if self.used || self.winner.is_some() || u.attacked || u.side != self.active || !self.map.contains_key(&to) {
+            return false;
+        }
+        let n = u.hex.distance(to);
+        if u.kind == Kind::Gabriel {
+            return !u.moved && n <= 4 && self.unit_at(to).is_none();
+        }
+        let Some(d) = self.unit_at(to) else { return false };
+        let ally = d.side == u.side;
+        n <= 2
+            && match u.kind {
+                Kind::Uriel => !ally && n == 1,
+                Kind::Raphael => ally && d.hp < d.kind.stats().hp,
+                Kind::Sentinel | Kind::Michael => ally,
+                Kind::Lucifer => !ally,
+                Kind::Mammon => !ally && !d.kind.stats().hero && d.hp <= 2,
+                Kind::Baal => ally && d.id != id && d.hp > 1 && u.hp < u.kind.stats().hp,
+                Kind::Asmodeus => !ally && n == 1 && u.hp <= u.kind.stats().hp / 2,
+                Kind::Beelzebub => !ally && d.hp > 1,
+                Kind::Satan => !ally && d.kind.stats().ability == Ability::Doubt,
+                Kind::Astaroth => !ally && self.shield == Some(d.id),
+                Kind::Belphegor => !ally && !d.kind.is_leader(),
+                _ => false,
+            }
+    }
+    pub fn cast(&mut self, id: u32, to: Hex) -> bool {
+        if !self.valid_skill(id, to) {
+            return false;
+        }
+        let u = self.unit_mut(id).unwrap();
+        u.moved = true;
+        u.attacked = true;
+        let (k, h, side) = (u.kind, u.hex, u.side);
+        self.used = true;
+        if k == Kind::Gabriel {
+            self.unit_mut(id).unwrap().hex = to;
+            return true;
+        }
+        let target = self.unit_at(to).unwrap().id;
+        match k {
+            Kind::Uriel => {
+                let victims: Vec<_> = self.alive(side.other()).filter(|d| h.distance(d.hex) == 1).cloned().collect();
+                for d in victims {
+                    let v = self.unit_mut(d.id).unwrap();
+                    v.hp = v.hp.saturating_sub(2);
+                    if v.hp == 0 {
+                        self.events.push(Event::Died { unit: d.id });
+                        self.fall(k, &d);
+                    }
+                }
+            }
+            Kind::Raphael => self.restore(target, 2),
+            Kind::Sentinel | Kind::Michael => self.shield = Some(target),
+            Kind::Lucifer => self.fear = Some(target),
+            Kind::Mammon => {
+                let d = self.unit_mut(target).unwrap();
+                d.side = side;
+                d.attacked = true;
+                d.moved = true;
+                let kind = d.kind;
+                self.history.push(format!("{} {} 99", self.round, kind.index()));
+                self.events.push(Event::Defected { unit: target });
+            }
+            Kind::Baal => {
+                self.unit_mut(target).unwrap().hp -= 1;
+                self.restore(id, 2);
+            }
+            Kind::Asmodeus => {
+                let d = self.unit(target).unwrap().clone();
+                self.unit_mut(target).unwrap().hp = d.hp.saturating_sub(3);
+                if d.hp <= 3 {
+                    self.events.push(Event::Died { unit: target });
+                    self.fall(k, &d);
+                }
+            }
+            Kind::Beelzebub => {
+                let d = self.unit_mut(target).unwrap();
+                let amount = 2.min(d.hp - 1);
+                d.hp -= amount;
+                self.events.push(Event::Plague { unit: target, amount });
+            }
+            Kind::Satan => self.add_doubt(target),
+            Kind::Astaroth => self.shield = None,
+            Kind::Belphegor => self.sleep = Some(target),
+            _ => unreachable!(),
+        }
+        self.check_victory();
+        true
+    }
     pub fn targets(&self, id: u32) -> Vec<u32> {
         self.units.iter().filter(|d| d.alive() && self.can_attack(id, d.id)).map(|d| d.id).collect()
     }
@@ -367,6 +555,10 @@ impl Battle {
         let s = a.kind.stats();
         let mut n = if counter { s.atk.saturating_sub(1).max(1) as i8 } else { s.atk as i8 };
         let mut mods = Vec::new();
+        if Carry::has(self.setup.veterans, a.kind) {
+            n += 1;
+            mods.push(Mod::Veteran);
+        }
         if !counter {
             // komutan sancağı: bitişik dost Michael/Lucifer
             if let Some(b) = self.alive(a.side).find(|o| o.id != a.id && o.kind.stats().ability == Ability::Banner && o.hex.distance(from) == 1) {
@@ -416,6 +608,14 @@ impl Battle {
     pub fn defense_vs(&self, attacker: Option<Kind>, d: &Unit) -> (u8, Vec<Mod>) {
         let mut n = d.kind.stats().def as i8;
         let mut mods = Vec::new();
+        if self.setup.region == 2 + d.side.index() as u8 {
+            n += 1;
+            mods.push(Mod::Fort);
+        }
+        if self.shield == Some(d.id) {
+            n += 2;
+            mods.push(Mod::Shield);
+        }
         if attacker.is_some_and(|k| k.stats().ability == Ability::Prophecy) {
             n -= 1;
             mods.push(Mod::Prophecy);
@@ -439,7 +639,23 @@ impl Battle {
         let (n, _) = self.attack_dice(a, d, from, false);
         let p = (7 - Self::hit_need(a.kind)) as f32 / 6.0;
         let (m, _) = self.defense_vs(Some(a.kind), d);
-        (n as f32 * p - m as f32 * (7 - BLOCK_ON) as f32 / 6.0).max(0.1)
+        fn dist(n: u8, p: f32) -> Vec<f32> {
+            let mut v = vec![1.0];
+            for _ in 0..n {
+                v.push(0.);
+                for i in (1..v.len()).rev() {
+                    v[i] = v[i] * (1. - p) + v[i - 1] * p;
+                }
+                v[0] *= 1. - p;
+            }
+            v
+        }
+        let blocks = dist(m, (7 - BLOCK_ON) as f32 / 6.);
+        dist(n, p)
+            .iter()
+            .enumerate()
+            .map(|(i, x)| blocks.iter().enumerate().map(|(j, y)| x * y * i.saturating_sub(j).min(d.hp as usize) as f32).sum::<f32>())
+            .sum()
     }
 
     fn exchange(&mut self, a_id: u32, d_id: u32, counter: bool) -> Exchange {
@@ -455,7 +671,7 @@ impl Battle {
         let killed = target.hp == 0;
         if killed {
             self.events.push(Event::Died { unit: d_id });
-            self.on_death(&d);
+            self.fall(a.kind, &d);
             // Mammon'un açgözlülüğü: öldürdüğünden can alır
             if a.kind.stats().ability == Ability::Greed {
                 self.restore(a_id, 2);
@@ -494,12 +710,13 @@ impl Battle {
 
     /// Ölüm şüpheyi büyütür: bitişikteki şüpheli dostlar sarsılır; Baal
     /// bitişikte düşen dostundan güç alır.
+    fn fall(&mut self, k: Kind, d: &Unit) {
+        self.history.push(format!("{} {} {}", self.round, k.index(), d.kind.index()));
+        self.on_death(d);
+    }
     fn on_death(&mut self, dead: &Unit) {
-        let baal: Vec<u32> = self
-            .alive(dead.side)
-            .filter(|u| u.kind.stats().ability == Ability::Sacrifice && u.hex.distance(dead.hex) <= 1)
-            .map(|u| u.id)
-            .collect();
+        let baal: Vec<u32> =
+            self.alive(dead.side).filter(|u| u.kind.stats().ability == Ability::Sacrifice && u.hex.distance(dead.hex) <= 1).map(|u| u.id).collect();
         for id in baal {
             self.restore(id, 2);
         }
@@ -527,6 +744,8 @@ impl Battle {
         if level >= DOUBT_LIMIT {
             u.side = Side::Rebel;
             u.doubt = 0;
+            let k = u.kind;
+            self.history.push(format!("{} {} 99", self.round, k.index()));
             self.events.push(Event::Defected { unit: id });
         } else {
             self.events.push(Event::Doubt { unit: id, level });
@@ -538,6 +757,10 @@ impl Battle {
     pub fn end_turn(&mut self) {
         if self.winner.is_some() {
             return;
+        }
+        self.used = false;
+        if self.shield.and_then(|id| self.unit(id)).is_some_and(|u| u.side != self.active) {
+            self.shield = None;
         }
         self.active = self.active.other();
         if self.active == Side::Heaven {
@@ -551,10 +774,17 @@ impl Battle {
         self.events.push(Event::TurnStart { side: self.active, round: self.round });
         let side = self.active;
         for u in self.units.iter_mut().filter(|u| u.side == side) {
-            u.moved = false;
-            u.attacked = false;
+            u.attacked = self.sleep == Some(u.id);
+            u.moved = u.attacked || self.fear == Some(u.id);
         }
+        self.sleep = None;
+        self.fear = None;
         self.heal(side);
+        if self.setup.region == 1 {
+            for id in self.alive(side).map(|u| u.id).collect::<Vec<_>>() {
+                self.restore(id, 1);
+            }
+        }
         self.plague(side);
         self.tempt(side);
         self.calm(side);
@@ -567,11 +797,7 @@ impl Battle {
         self.blood_moon = self.setup.blood_moon && !was && self.round >= 2 && self.rng.chance(0.3);
         if self.blood_moon {
             self.events.push(Event::BloodMoon);
-            let doubters: Vec<u32> = self
-                .alive(Side::Heaven)
-                .filter(|u| u.kind.stats().ability == Ability::Doubt)
-                .map(|u| u.id)
-                .collect();
+            let doubters: Vec<u32> = self.alive(Side::Heaven).filter(|u| u.kind.stats().ability == Ability::Doubt).map(|u| u.id).collect();
             for id in doubters {
                 if self.rng.chance(0.5) {
                     self.add_doubt(id);
@@ -912,5 +1138,88 @@ mod tests {
         b.units.iter_mut().find(|u| u.id == m).unwrap().hp = 2;
         b.restore(m, 2);
         assert_eq!(b.unit(m).unwrap().hp, 4);
+    }
+    #[test]
+    fn area_skill_spares_allies_and_resets_each_turn() {
+        let mut b = empty(Front::BloodLakes);
+        let h = Hex::new(2, 3);
+        let id = b.add_unit(Kind::Uriel, Side::Heaven, h);
+        let ally = b.add_unit(Kind::Guard, Side::Heaven, h.neighbors()[0]);
+        let v = b.add_unit(Kind::Imp, Side::Rebel, h.neighbors()[1]);
+        let d = b.add_unit(Kind::RedDemon, Side::Rebel, h.neighbors()[2]);
+        assert!(!b.cast(id, h));
+        assert!(b.cast(id, h.neighbors()[1]));
+        assert!(b.unit(v).is_none());
+        assert_eq!(b.unit(d).unwrap().hp, 3);
+        assert_eq!(b.unit(ally).unwrap().hp, 4);
+        assert!(b.used);
+        b.end_turn();
+        assert!(!b.used);
+    }
+    #[test]
+    fn sight_cover_and_preview() {
+        let mut b = empty(Front::Council);
+        let h = Hex::new(2, 3);
+        let t = Hex::new(5, 3);
+        let a = b.add_unit(Kind::Archer, Side::Heaven, h);
+        let d = b.add_unit(Kind::Imp, Side::Rebel, t);
+        assert!(b.can_attack(a, d));
+        b.map.insert(Hex::new(3, 3), Terrain::Pillars);
+        assert!(!b.can_attack(a, d));
+        b.setup.front = Front::ShadowShore;
+        b.map.insert(Hex::new(3, 3), Terrain::Cloud);
+        assert!(!b.can_attack(a, d));
+        b.setup.front = Front::Garden;
+        let damage = |b: &Battle| b.expected_damage(b.unit(a).unwrap(), b.unit(d).unwrap(), h);
+        let initial = damage(&b);
+        b.map.insert(t, Terrain::Garden);
+        assert!(damage(&b) < initial);
+        assert_eq!(Terrain::Blood.move_cost(), 2);
+    }
+    #[test]
+    fn deploy_only_on_home_ground_before_acting() {
+        let mut b = empty(Front::Garden);
+        let a = b.add_unit(Kind::Gabriel, Side::Heaven, Hex::from_offset(0, 2));
+        assert!(!b.deploy(a, Hex::from_offset(5, 2)));
+        assert!(b.deploy(a, Hex::from_offset(2, 2)));
+        assert!(b.cast(a, Hex::from_offset(5, 2)));
+        assert!(!b.deploying());
+    }
+    #[test]
+    fn shield_sleep_and_bribe() {
+        let mut b = empty(Front::Garden);
+        let h = Hex::new(2, 3);
+        let a = b.add_unit(Kind::Sentinel, Side::Heaven, h);
+        let d = b.add_unit(Kind::Belphegor, Side::Rebel, h.neighbors()[0]);
+        let m = b.add_unit(Kind::Mammon, Side::Rebel, h.neighbors()[1]);
+        b.add_unit(Kind::Guard, Side::Heaven, h.neighbors()[2]);
+        assert!(b.cast(a, h));
+        assert_eq!(b.defense_dice(b.unit(a).unwrap()).0, 6);
+        b.end_turn();
+        assert!(b.cast(d, h));
+        assert!(!b.cast(m, h));
+        b.end_turn();
+        assert!(b.unit(a).unwrap().attacked);
+        assert_eq!(b.shield, None);
+        b.end_turn();
+        b.unit_mut(a).unwrap().hp = 2;
+        assert!(b.cast(m, h));
+        assert_eq!(b.unit(a).unwrap().side, Side::Rebel);
+    }
+    #[test]
+    fn difficulty_does_not_change_armies_or_rng() {
+        for level in 0..3 {
+            let mut b = Battle::new(Setup { level, ..Setup::default() });
+            let normal = Battle::new(Setup::default());
+            assert_eq!(b.rng, normal.rng);
+            assert_eq!(b.units.len(), normal.units.len());
+            for _ in 0..42 {
+                if b.winner.is_some() {
+                    break;
+                }
+                crate::sim::ai::play_turn(&mut b);
+            }
+            assert!(b.winner.is_some());
+        }
     }
 }

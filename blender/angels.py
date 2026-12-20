@@ -297,6 +297,17 @@ BASE = dict(robe=WHITE, robe_dark=(0.7, 0.68, 0.62), metal=GOLD, armor=(0.8, 0.7
             hand_r=(0.36, -0.22, 1.12), hand_l=(-0.36, -0.22, 1.12))
 
 UNITS = {
+    "uriel": dict(seed=201, wings=2, span=1.05, hair=(0.94,0.48,0.09), armor=(0.90,0.45,0.08),
+                  robe=(1,0.90,0.65), cloak=(0.80,0.18,0.03), wing_tip=(1,0.32,0.04),
+                  halo=(1,0.22,0.02), hand_r=(0.42,-0.34,1.25),
+                  weapons=lambda m,o: sword(o["hand_r"],m,flame=True)),
+    "sentinel": dict(seed=211, helm=True, tabard=True, span=0.78, robe=(0.10,0.19,0.36),
+                     armor=(0.68,0.82,0.95), cloak=(0.11,0.20,0.51), halo=(0.44,0.75,1),
+                     weapons=lambda m,o: sword(o["hand_r"],m)+shield(o["hand_l"],m)),
+    "fallen": dict(seed=221, hood=True, broken_halo=True, wing=(0.24,0.19,0.27), wing_tip=(0.44,0.05,0.11),
+                   eye=(1,0.2,0.07), halo=(0.90,0.13,0.04), armor=(0.39,0.24,0.27),
+                   robe=(0.15,0.08,0.12), cloak=(0.33,0.03,0.12),
+                   weapons=lambda m,o: spear(o["hand_r"],m)),
     "angel_guard": dict(seed=101, helm=True, tabard=True, cloak=(0.75, 0.62, 0.25),
                         weapons=lambda m, o: spear(o["hand_r"], m) + shield(o["hand_l"], m)),
     "angel_archer": dict(seed=111, robe=(0.85, 0.88, 0.92), hair=(0.85, 0.7, 0.45), hand_l=(-0.32, -0.3, 1.25),

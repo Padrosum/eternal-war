@@ -65,13 +65,27 @@ bölgedeki savaşın haritasını belirler.
 - Başkenti düşen kaybeder. Düşmezse 10 savaştan sonra toprak farkına göre:
   **Düşüş**, **Sonsuz Savaş** ya da **Gökler Bölündü**.
 
+## v1.0.0 ile oynamak
+
+Menüde **T** öğretici savaş açar. **H** dört ders arasında ilerler. Öğretici kayıt yuvalarına dokunmaz. **Z** ile Er, Komutan ve Başmelek arasında geçiş yap. **K** ile üç kayıt yuvasından birini seç. **F2** ile ayarlar panelini açıp yön tuşlarıyla değişiklik yap. Yetenek ve tur bitirme tuşları için üçer seçenek var. Oyun arayüzünü İngilizceye çevirebilirsin. Hikâye arşivi Türkçe kalır.
+
+İlk turda normal bir eylemden önce bir birliği seç ve kendi ilk üç sütunundaki boş karoya **Sol Shift + sol tık** ile yerleştir. Tahttaki muhafız sabittir. Saldırabileceğin düşmanın üstüne geldiğinde kartta ortalama yara görünür. Her taraf kendi turunda toplam bir etkin yetenek kullanabilir. Birliği seç, imleci hedefe götür, **F** tuşuna bas. Yetenek kullanmak birliğin hamlesini bitirir.
+
+- Uriel bitişik bir düşmanı hedefleyince bütün bitişik düşmanlara iki yara verir. Raphael iki can iyileştirir. Michael ve Taht Muhafızı iki ek savunma zarı verir. Cebrail yürümeden önce dört karoya kadar ışınlanabilir.
+- Lucifer hareketi keser. Mammon en fazla iki canı kalmış bir eri satın alır. Belphegor ordu liderleri dışındaki bir düşmanı bir tur uyutur. Astaroth kalkan kırar. Satan şüpheyi artırır. Baal bir dostundan bir can alıp iki can iyileşir. Yaralı Asmodeus üç yara verir. Beelzebub öldürmeden iki yara açar.
+- Gölge Kıyısı'nda atış menzili en fazla iki karodur. Meclis'te sütunlar atış hattını kapatır. Bahçe bir savunma zarı kazandırır. Kan karoları iki hareket puanı harcatır.
+- Haritada **V** ile olay teklifini kabul et veya reddet. Pınar her tur can verir, kale savunana zar ekler, geçidi ele geçirmek arka arkaya en fazla bir ek saldırı verir. Sağ çıkan komutanlar Gazi unvanıyla bir saldırı zarı kazanır. Sefer sonunda **H** ile tarihçeyi sayfala.
+- Kumandada yön takımıyla gezin. Alt düğme seçer, sağ düğme geri döner, sol düğme sıradaki birliği seçer, üst düğme yeteneği kullanır. Sağ omuz turu bitirir, sol omuz olayı değiştirir, Start ayarları açar.
+
+[Oynanış videosu](docs/v1/gameplay.mp4) · [Çevrim içi değerlendirmesi](docs/v1/cevrimici.md)
+
 ## Kayıt
 
 Oyun her tur sonunda, menüye dönerken ve her cephe bitince kendini kaydeder;
 menüde **Kaldığın yerden sürdür** kaldığın yere döner. Kayıt, savaşın kurulumu
 ve oynanan hamlelerdir: kurallar deterministik olduğundan aynı zarlarla aynı
-savaş yeniden kurulur. Dosya `~/.local/share/eternal-war/kayit.txt`
-(Windows'ta `%APPDATA%\eternal-war\kayit.txt`); tek yuva, yeni oyun eskisinin
+savaş yeniden kurulur. Dosya `~/.local/share/eternal-war/kayit-v4-N.txt`
+(Windows'ta `%APPDATA%\eternal-war\kayit-v4-N.txt`); N seçilen yuvanın numarasıdır. Eski kayit.txt korunur ve v0.1 ile açılır. Yeni oyun seçili yuvadaki kaydın
 üstüne yazılır. `EW_NOSAVE=1` kaydı kapatır.
 
 ## Atmosfer

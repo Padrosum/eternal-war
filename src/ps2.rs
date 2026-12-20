@@ -7,14 +7,14 @@
 //! Adrian Padros, Ablası için canını bile verir.
 
 use bevy::asset::AssetEvent;
-use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
+use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
+use bevy::render::RenderApp;
 use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{Extent3d, ShaderType, TextureFormat};
-use bevy::render::RenderApp;
 use bevy::shader::ShaderRef;
 use bevy::window::PrimaryWindow;
 
@@ -48,16 +48,7 @@ pub struct Ps2Fx {
 
 impl Default for Ps2Fx {
     fn default() -> Self {
-        Self {
-            time: 0.0,
-            flash: 0.0,
-            dark: 1.0,
-            grain: 0.05,
-            glitch: 0.0,
-            chroma: 0.0,
-            invert: 0.0,
-            tunnel: 0.0,
-        }
+        Self { time: 0.0, flash: 0.0, dark: 1.0, grain: 0.05, glitch: 0.0, chroma: 0.0, invert: 0.0, tunnel: 0.0 }
     }
 }
 
@@ -95,26 +86,18 @@ fn canvas_size(window: Option<&Window>) -> UVec2 {
         return UVec2::new(w.max(64), h.max(64));
     }
     let (w, h) = window.map(|w| (w.width(), w.height())).unwrap_or((1600.0, 900.0));
-    let k = (h / TARGET_LINES).round().max(1.0);
+    let k = (h / [240., TARGET_LINES, 540.][crate::options::LINES.load(std::sync::atomic::Ordering::Relaxed) as usize]).round().max(1.0);
     UVec2::new(((w / k).round() as u32).max(64), ((h / k).round() as u32).max(64))
 }
 
-fn make_canvas(
-    mut commands: Commands,
-    mut images: ResMut<Assets<Image>>,
-    window: Query<&Window, With<PrimaryWindow>>,
-) {
+fn make_canvas(mut commands: Commands, mut images: ResMut<Assets<Image>>, window: Query<&Window, With<PrimaryWindow>>) {
     let size = canvas_size(window.iter().next());
     let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     image.sampler = ImageSampler::nearest();
     let handle = images.add(image);
     info!("EW: PS2 tuvali {}×{}", size.x, size.y);
 
-    commands.spawn((
-        Sprite::from_image(handle.clone()),
-        CanvasSprite,
-        RenderLayers::layer(SCREEN_LAYER),
-    ));
+    commands.spawn((Sprite::from_image(handle.clone()), CanvasSprite, RenderLayers::layer(SCREEN_LAYER)));
     commands.spawn((
         Camera2d,
         Camera { order: 1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
@@ -173,10 +156,7 @@ fn tick_fx(time: Res<Time>, mut fx: Query<&mut Ps2Fx>) {
 }
 
 /// glTF'ten gelen malzemeleri PS2 ışığına çeker: parlama yok, mat yüzey.
-fn retro_materials(
-    mut events: MessageReader<AssetEvent<StandardMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+fn retro_materials(mut events: MessageReader<AssetEvent<StandardMaterial>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let added: Vec<_> = events
         .read()
         .filter_map(|e| match e {
@@ -203,9 +183,7 @@ struct FpsWindow {
 }
 
 fn frame_rate(time: Res<Time>, mut win: Local<FpsWindow>, mut on: Local<Option<bool>>) {
-    let enabled = *on.get_or_insert_with(|| {
-        std::env::var("EW_FPS").ok().as_deref() == Some("1") || std::env::var("EW_SHOT").is_ok()
-    });
+    let enabled = *on.get_or_insert_with(|| std::env::var("EW_FPS").ok().as_deref() == Some("1") || std::env::var("EW_SHOT").is_ok());
     if !enabled {
         return;
     }
@@ -217,12 +195,7 @@ fn frame_rate(time: Res<Time>, mut win: Local<FpsWindow>, mut on: Local<Option<b
         win.slow += 1;
     }
     if win.time >= 5.0 {
-        info!(
-            "EW: {:.1} kare/sn, en uzun kare {:.1} ms, 25 ms üstü {} kare",
-            win.frames as f32 / win.time,
-            win.worst * 1000.0,
-            win.slow
-        );
+        info!("EW: {:.1} kare/sn, en uzun kare {:.1} ms, 25 ms üstü {} kare", win.frames as f32 / win.time, win.worst * 1000.0, win.slow);
         *win = FpsWindow::default();
     }
 }

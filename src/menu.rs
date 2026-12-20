@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
 use crate::board::HEAVEN_GOLD;
-use crate::hud::{bg, font, hint_rows, Art, Fonts, BONE, DIM};
+use crate::hud::{Art, BONE, DIM, Fonts, bg, font, hint_rows};
 use crate::lang;
 use crate::sim::battle::{ArmySize, Front, Setup};
 use crate::sim::campaign::Campaign;
@@ -98,15 +98,34 @@ fn onoff(b: bool) -> &'static str {
 
 fn row_text(m: &MenuState, i: usize, _game: &Game) -> Option<String> {
     let s = &m.setup;
+    if lang::en() {
+        let slot = crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed);
+        return Some(match i {
+            0 => format!("Side‹ {} ›", ["Heaven", "Rebellion", "Hot seat", "Watch AI"][m.mode]),
+            1 => format!("Front‹ {} ›", lang::front(s.front)),
+            2 => format!("Army‹ {} ›  Z · {}", ["Small", "Medium", "Large"][s.size.index()], ["Soldier", "Commander", "Archangel"][s.level as usize]),
+            3 => format!("Blood Moon‹ {} ›", if s.blood_moon { "On" } else { "Off" }),
+            4 => format!("Leader defeat‹ {} ›", if s.leader_rule { "On" } else { "Off" }),
+            5 => format!("Lords‹ {} ›", if s.lords == 0 { "Random".into() } else { lords_name(s.lords) }),
+            6 => format!("Seed‹ {} ›  K · Slot {slot}   F2 · Settings", s.seed),
+            7 => "BATTLE‹T · Tutorial".into(),
+            8 => "CAMPAIGN".into(),
+            9 if crate::store::exists() => "Resume".into(),
+            9 => return None,
+            10 => "New Creation‹Chronicles (Turkish)".into(),
+            11 => "Buy me a coffee".into(),
+            _ => "Quit".into(),
+        });
+    }
     Some(match i {
         0 => format!("Taraf‹ {} ›", mode_name(MODES[m.mode])),
         1 => format!("Cephe‹ {} ›", lang::front(s.front)),
-        2 => format!("Ordu‹ {} ›", size_name(s.size)),
+        2 => format!("Ordu‹ {} ›  Z · {}", size_name(s.size), ["Er", "Komutan", "Başmelek"][s.level as usize]),
         3 => format!("Kızıl Ay‹ {} ›", onoff(s.blood_moon)),
         4 => format!("Komutan kuralı‹ {} ›  düşerse yenilgi", onoff(s.leader_rule)),
         5 => format!("Efendiler‹ {} ›", lords_name(s.lords)),
-        6 => format!("Tohum‹ {} ›  R: rastgele", s.seed),
-        7 => "TEK SAVAŞ".into(),
+        6 => format!("Tohum‹ {} ›  K · Yuva {}   F2 · Ayarlar", s.seed, crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed)),
+        7 => "TEK SAVAŞ‹  T · Öğretici".into(),
         8 => "SEFERE BAŞLA‹her seferde yeni bir gök haritası".into(),
         9 if crate::store::exists() => "Kaldığın yerden sürdür".into(),
         9 => return None,
@@ -125,71 +144,76 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
             GlobalZIndex(10),
         ))
         .with_children(|root| {
-            root.spawn((
-                Node {
-                    width: Val::Px(560.0),
-                    height: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    padding: UiRect::axes(Val::Px(48.0), Val::Px(32.0)),
-                    row_gap: Val::Px(6.0),
-                    ..default()
-                },
-            ))
-            .with_children(|p| {
-                p.spawn(bg(&art.card, 14.0));
-                p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), crate::hud::shadow()));
-                p.spawn((Text::new(lang::SUBTITLE), font(&f.display, 30.0), TextColor(HEAVEN_GOLD), crate::hud::shadow()));
-                p.spawn((
-                    Text::new(lang::AGE),
-                    font(&f.regular, 17.0),
-                    TextColor(DIM),
-                    Node { margin: UiRect::bottom(Val::Px(22.0)), ..default() },
-                ));
-                for i in 0..ROWS {
-                    let big = i == ROW_BATTLE || i == ROW_CAMPAIGN;
+            root.spawn((Node {
+                width: Val::Px(560.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                padding: UiRect::axes(Val::Px(48.0), Val::Px(32.0)),
+                row_gap: Val::Px(6.0),
+                ..default()
+            },))
+                .with_children(|p| {
+                    p.spawn(bg(&art.card, 14.0));
+                    p.spawn((Text::new(lang::TITLE), font(&f.display, 44.0), TextColor(BONE), crate::hud::shadow()));
+                    p.spawn((Text::new(lang::SUBTITLE), font(&f.display, 30.0), TextColor(HEAVEN_GOLD), crate::hud::shadow()));
                     p.spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(12.0), Val::Px(if big { 10.0 } else { 5.0 })),
-                            margin: UiRect::top(Val::Px(if i == ROW_BATTLE { 14.0 } else { 0.0 })),
-                            border: UiRect::left(Val::Px(3.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::NONE),
-                        BorderColor::all(Color::NONE),
-                        RelativeCursorPosition::default(),
-                        MenuRow(i),
-                    ))
-                    .with_children(|r| {
-                        r.spawn((
-                            Text::new(""),
-                            font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }),
-                            TextColor(BONE),
-                            Node { min_width: if i < SETTINGS { Val::Px(150.0) } else { Val::Auto }, ..default() },
-                            TextLayout { linebreak: LineBreak::NoWrap, ..default() },
-                            MenuKey,
-                        ));
-                        r.spawn((
-                            Text::new(""),
-                            font(if i >= ROW_CAMPAIGN { &f.regular } else { &f.bold }, if i >= ROW_CAMPAIGN { 15.0 } else { 18.0 }),
-                            TextColor(BONE),
-                            TextLayout { linebreak: LineBreak::NoWrap, ..default() },
-                            Node { margin: UiRect::left(Val::Px(if i >= ROW_CAMPAIGN { 14.0 } else { 0.0 })), ..default() },
-                            MenuValue,
-                        ));
+                        Text::new(lang::AGE),
+                        crate::options::Hint(lang::AGE.into()),
+                        font(&f.regular, 17.0),
+                        TextColor(DIM),
+                        Node { margin: UiRect::bottom(Val::Px(22.0)), ..default() },
+                    ));
+                    for i in 0..ROWS {
+                        let big = i == ROW_BATTLE || i == ROW_CAMPAIGN;
+                        p.spawn((
+                            Node {
+                                padding: UiRect::axes(Val::Px(12.0), Val::Px(if big { 10.0 } else { 5.0 })),
+                                margin: UiRect::top(Val::Px(if i == ROW_BATTLE { 14.0 } else { 0.0 })),
+                                border: UiRect::left(Val::Px(3.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::NONE),
+                            BorderColor::all(Color::NONE),
+                            RelativeCursorPosition::default(),
+                            MenuRow(i),
+                        ))
+                        .with_children(|r| {
+                            r.spawn((
+                                Text::new(""),
+                                font(if big { &f.display } else { &f.bold }, if big { 24.0 } else { 18.0 }),
+                                TextColor(BONE),
+                                Node { min_width: if i < SETTINGS { Val::Px(150.0) } else { Val::Auto }, ..default() },
+                                TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                                MenuKey,
+                            ));
+                            r.spawn((
+                                Text::new(""),
+                                font(if i >= ROW_CAMPAIGN { &f.regular } else { &f.bold }, if i >= ROW_CAMPAIGN { 15.0 } else { 18.0 }),
+                                TextColor(BONE),
+                                TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                                Node { margin: UiRect::left(Val::Px(if i >= ROW_CAMPAIGN { 14.0 } else { 0.0 })), ..default() },
+                                MenuValue,
+                            ));
+                        });
+                    }
+                    p.spawn((
+                        Text::new(""),
+                        font(&f.regular, 16.0),
+                        TextColor(BONE.with_alpha(0.85)),
+                        Node { margin: UiRect::top(Val::Px(22.0)), max_width: Val::Px(460.0), ..default() },
+                        MenuLore,
+                    ));
+                    p.spawn(Node { margin: UiRect::top(Val::Px(18.0)), ..default() }).with_children(|h| {
+                        hint_rows(
+                            h,
+                            &art,
+                            f,
+                            &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla"), ("B", "bağış")]],
+                            AlignItems::Start,
+                        );
                     });
-                }
-                p.spawn((
-                    Text::new(""),
-                    font(&f.regular, 16.0),
-                    TextColor(BONE.with_alpha(0.85)),
-                    Node { margin: UiRect::top(Val::Px(22.0)), max_width: Val::Px(460.0), ..default() },
-                    MenuLore,
-                ));
-                p.spawn(Node { margin: UiRect::top(Val::Px(18.0)), ..default() }).with_children(|h| {
-                    hint_rows(h, &art, f, &[&[("Yukarı/Aşağı", "seç"), ("Sol/Sağ", "değiştir"), ("Enter", "onayla"), ("B", "bağış")]], AlignItems::Start);
                 });
-            });
         });
 }
 
@@ -222,6 +246,13 @@ pub fn input(
     rows: Query<(&MenuRow, &RelativeCursorPosition)>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if keys.just_pressed(KeyCode::KeyT) {
+        game.reset(Setup { seed: 7, level: 0, size: ArmySize::Small, ..Setup::default() }, Mode::Play(Side::Heaven));
+        game.lesson = Some(0);
+        game.started = true;
+        *screen = Screen::Battle;
+        return;
+    }
     let visible = |i: usize, _g: &Game| i != ROW_CONTINUE || crate::store::exists();
     let mut d = 0;
     let mut activate = false;
@@ -284,6 +315,10 @@ pub fn input(
         open_url(DONATE_URL);
     }
     let mut changed = false;
+    if keys.just_pressed(KeyCode::KeyZ) {
+        m.setup.level = (m.setup.level + 1) % 3;
+        changed = true;
+    }
     if keys.just_pressed(KeyCode::KeyR) {
         m.setup.seed = (m.setup.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) % 100_000;
         changed = true;
@@ -358,7 +393,7 @@ pub fn input(
             ROW_CONTINUE => match crate::store::load(&mut game) {
                 Some(true) => {
                     *screen = Screen::Battle;
-                    banner.show("KALDIĞIN YERDEN", lang::front(game.battle.setup.front), HEAVEN_GOLD, 2.5);
+                    banner.show(lang::tr("KALDIĞIN YERDEN", "RESUME"), lang::front(game.battle.setup.front), HEAVEN_GOLD, 2.5);
                 }
                 Some(false) => *screen = Screen::Campaign,
                 None => {
@@ -435,7 +470,8 @@ pub fn show(
         }
     }
     for mut t in &mut lore {
-        let s = lang::front_lore(m.setup.front).to_string();
+        let s =
+            if crate::store::awards() != 0 { crate::store::award_text(crate::store::awards()) } else { lang::front_lore(m.setup.front).to_string() };
         if t.0 != s {
             t.0 = s;
         }

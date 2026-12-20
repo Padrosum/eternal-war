@@ -216,7 +216,15 @@ impl WorldMap {
     }
 
     pub fn neighbors(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
-        self.links.iter().filter_map(move |&(a, b)| if a == i { Some(b) } else if b == i { Some(a) } else { None })
+        self.links.iter().filter_map(move |&(a, b)| {
+            if a == i {
+                Some(b)
+            } else if b == i {
+                Some(a)
+            } else {
+                None
+            }
+        })
     }
 
     pub fn owned(&self, side: Side) -> usize {
@@ -229,9 +237,7 @@ impl WorldMap {
 
     /// Bu tarafın saldırabileceği bölgeler: kendi toprağına komşu düşman bölgeleri.
     pub fn targets(&self, side: Side) -> Vec<usize> {
-        (0..self.regions.len())
-            .filter(|&i| self.regions[i].owner != side && self.neighbors(i).any(|j| self.regions[j].owner == side))
-            .collect()
+        (0..self.regions.len()).filter(|&i| self.regions[i].owner != side && self.neighbors(i).any(|j| self.regions[j].owner == side)).collect()
     }
 
     pub fn region_at(&self, u: f32, v: f32) -> Option<usize> {
@@ -339,6 +345,12 @@ pub struct Clash {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Campaign {
+    pub lost: u8,
+    pub veterans: u32,
+    pub choice: bool,
+    pub bonus: bool,
+    pub history: Vec<String>,
+    pub page: usize,
     pub seed: u64,
     pub map: WorldMap,
     /// Sıradaki savaşta saldıran.
@@ -354,6 +366,12 @@ pub struct Campaign {
 impl Campaign {
     pub fn new(seed: u64) -> Campaign {
         let mut c = Campaign {
+            lost: 0,
+            veterans: 0,
+            choice: false,
+            bonus: false,
+            history: vec![],
+            page: 0,
             seed,
             map: WorldMap::generate(seed),
             turn: Side::Rebel,
@@ -378,7 +396,21 @@ impl Campaign {
             .into_iter()
             .map(|t| {
                 let border = self.map.neighbors(t).filter(|&j| self.map.regions[j].owner == side).count() as i32;
-                (d[t] as i32 * 10 - border * 4 - rng.below(4) as i32, t)
+                let danger = self.map.neighbors(self.map.capital(side)).any(|j| j == t);
+                let support = self.map.neighbors(t).filter(|&j| self.map.regions[j].owner != side).count() as i32;
+                (
+                    if t == enemy_cap {
+                        -500
+                    } else if danger {
+                        -200
+                    } else {
+                        0
+                    } + support * 3
+                        + d[t] as i32 * 10
+                        - border * 4
+                        - rng.below(4) as i32,
+                    t,
+                )
             })
             .min()
             .map(|(_, t)| t)
@@ -394,14 +426,36 @@ impl Campaign {
     }
 
     /// Sıradaki savaşın kurulumu: menünün ayarları, bölgenin cephesi, tohum, taşınanlar.
+    pub fn feature(&self, p: usize) -> u8 {
+        ((self.seed % 3 + p as u64) % 3) as u8
+    }
+    pub fn event(&self) -> usize {
+        (self.seed as usize % 3 + self.results.len()) % 3
+    }
     pub fn setup(&self, base: Setup) -> Option<Setup> {
         if self.ending().is_some() {
             return None;
         }
         let p = self.pending?;
-        let r = &self.map.regions[p];
+        let r = self.map.regions.get(p)?;
         let seed = self.seed.wrapping_mul(31).wrapping_add(self.results.len() as u64 * 7919 + p as u64 * 13) % 100_000;
-        Some(Setup { front: r.front, seed, carry: self.carry, lords: self.lords(p), ..base })
+        let region = match self.feature(p) {
+            0 => 1,
+            1 => 2 + r.owner.index() as u8,
+            _ => 4,
+        };
+        let mut carry = self.carry;
+        let mut moon = base.blood_moon;
+        if self.choice {
+            match self.event() {
+                0 => carry.extra[self.turn.index()] = carry.extra[self.turn.index()].saturating_add(1),
+                1 => carry.wounds.fill(0),
+                _ => moon = true,
+            }
+        } else if self.event() == 2 {
+            moon = false
+        }
+        Some(Setup { region, veterans: self.veterans, blood_moon: moon, front: r.front, seed, carry, lords: self.lords(p), ..base })
     }
 
     /// Bölgedeki savaşın efendileri: bölgenin efendisi ve komşu bir İsyan
@@ -448,9 +502,26 @@ impl Campaign {
     }
 
     /// Biten savaşı kaydeder: bölge el değiştirir, taşınanlar hesaplanır, sıra döner.
+    pub fn achievement(&self) -> u8 {
+        match self.ending() {
+            Some(Ending::Fall) if self.lost & 1 == 0 => 1,
+            Some(Ending::Divided) if self.lost & 2 == 0 => 2,
+            _ => 0,
+        }
+    }
     pub fn record(&mut self, b: &Battle) {
         let (Some((winner, reason)), Some(region)) = (b.winner, self.pending) else { return };
         let attacker = self.turn;
+        for u in b.units.iter().filter(|u| !u.alive()) {
+            if u.side == Side::Heaven {
+                self.lost |= 1;
+            }
+            if u.kind == Kind::Lucifer {
+                self.lost |= 2;
+            }
+        }
+        self.history.push(format!("{} {} {}", region, winner.index(), self.results.len() + 1));
+        self.history.extend(b.history.iter().map(|h| format!("x {h}")));
         let old = self.carry;
         let mut carry = Carry::default();
         let mut notes = Vec::new();
@@ -481,7 +552,7 @@ impl Campaign {
                             notes.push(Note::Fell(k));
                         }
                     } else {
-                        // yara en çok canın yarısı: kimse sefere yarı ölü girmesin
+                        self.veterans |= 1 << i; // yara en çok canın yarısı: kimse sefere yarı ölü girmesin
                         let lost = k.stats().hp.saturating_sub(u.hp).saturating_sub(REST_HEAL).min(k.stats().hp / 2);
                         carry.wounds[i] = lost;
                         if lost > 0 {
@@ -494,7 +565,11 @@ impl Campaign {
         self.carry = carry;
         self.notes = notes;
         self.results.push(Clash { region, attacker, winner, reason });
-        self.turn = attacker.other();
+        self.bonus = !self.bonus && winner == attacker && b.setup.region == 4;
+        if !self.bonus {
+            self.turn = attacker.other();
+        }
+        self.choice = false;
         self.pending = None;
         if self.ending().is_none() {
             self.pending = self.ai_choice();
@@ -572,5 +647,38 @@ mod tests {
         }
         assert_eq!(c.turn, Side::Heaven);
         assert!(!c.choose(c.map.capital(Side::Heaven)), "kendi başkentine saldıramaz");
+    }
+
+    #[test]
+    fn pass_bonus_does_not_chain_and_survivors_advance() {
+        let mut c = Campaign::new(4);
+        let mut b = Battle::new(c.setup(Setup::default()).unwrap());
+        b.setup.region = 4;
+        b.winner = Some((Side::Rebel, WinReason::LeaderFell));
+        c.record(&b);
+        assert!(c.bonus);
+        assert_eq!(c.turn, Side::Rebel);
+        assert!(Carry::has(c.veterans, Kind::Lucifer));
+        assert!(!c.history.is_empty());
+        if c.pending.is_some() {
+            c.record(&b);
+            assert!(!c.bonus);
+            assert_eq!(c.turn, Side::Heaven);
+        }
+    }
+    #[test]
+    fn achievements_require_survival() {
+        let mut c = Campaign::new(5);
+        let i = c.map.capital(Side::Rebel);
+        c.map.regions[i].owner = Side::Heaven;
+        assert_eq!(c.achievement(), 1);
+        c.lost = 1;
+        assert_eq!(c.achievement(), 0);
+        c.map.regions[i].owner = Side::Rebel;
+        let j = c.map.capital(Side::Heaven);
+        c.map.regions[j].owner = Side::Rebel;
+        assert_eq!(c.achievement(), 2);
+        c.lost = 3;
+        assert_eq!(c.achievement(), 0);
     }
 }

@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 use crate::dice::DiceShow;
 use crate::fx::{Fx, FxQueue};
 use crate::lang;
-use crate::ps2::{camera_bundle, Canvas, Ps2Fx};
+use crate::ps2::{Canvas, Ps2Fx, camera_bundle};
 use crate::sim::ai::{self, Action};
 use crate::sim::battle::Event;
 use crate::sim::hex::{Hex, SQRT3};
@@ -343,11 +343,15 @@ pub fn canvas_to_window(window: &Window, canvas: UVec2, p: Vec2) -> Vec2 {
 }
 
 pub fn pick(
+    opts: Res<crate::options::Options>,
     window: Query<&Window, With<PrimaryWindow>>,
     cam: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     canvas: Res<Canvas>,
     mut game: ResMut<Game>,
 ) {
+    if opts.cursor.is_some() {
+        return;
+    }
     let hover = (|| {
         let window = window.single().ok()?;
         let cursor = window.cursor_position()?;
@@ -390,6 +394,22 @@ fn do_action(
     fx: &mut FxQueue,
 ) {
     match action {
+        Action::Deploy { unit, to } => {
+            if game.battle.deploy(unit, to) {
+                game.actions.push(action);
+                game.selected = None;
+            }
+        }
+        Action::Skill { unit, to } => {
+            if game.battle.cast(unit, to) {
+                game.actions.push(action);
+                let u = game.battle.unit(unit).unwrap();
+                let line = format!("{} · {}", lang::kind(u.kind), lang::skill(u.kind).unwrap());
+                game.push_log(line);
+                game.selected = None;
+                sfx.play(Cue::Turn, 0.6, 1.25);
+            }
+        }
         Action::Move { unit, to } => {
             if let Some(path) = game.battle.move_unit(unit, to) {
                 game.actions.push(action);
@@ -402,13 +422,17 @@ fn do_action(
                 game.actions.push(action);
                 let a = game.battle.units.iter().find(|u| u.id == c.attacker).map(|u| u.side).unwrap_or(Side::Heaven);
                 let d = game.battle.units.iter().find(|u| u.id == c.defender).map(|u| u.side).unwrap_or(Side::Rebel);
-                let line = format!(
-                    "{} » {}: {} hasar{}",
-                    game.unit_name(c.attacker),
-                    game.unit_name(c.defender),
-                    c.strike.damage,
-                    c.counter.as_ref().map(|k| format!(", karşılık {}", k.damage)).unwrap_or_default()
-                );
+                let line = if lang::en() {
+                    format!("{} » {} · {} damage", game.unit_name(c.attacker), game.unit_name(c.defender), c.strike.damage)
+                } else {
+                    format!(
+                        "{} » {}: {} hasar{}",
+                        game.unit_name(c.attacker),
+                        game.unit_name(c.defender),
+                        c.strike.damage,
+                        c.counter.as_ref().map(|k| format!(", karşılık {}", k.damage)).unwrap_or_default()
+                    )
+                };
                 game.push_log(line);
                 if c.ranged {
                     let pos = |id: u32| game.battle.units.iter().find(|u| u.id == id).map(|u| hex_pos(u.hex) + Vec3::Y * 0.8);
@@ -437,6 +461,7 @@ pub fn busy(dice: &DiceShow, walkers: &Query<(), With<Walk>>) -> bool {
 }
 
 pub fn input(
+    opts: Res<crate::options::Options>,
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -450,6 +475,12 @@ pub fn input(
     mut fx: ResMut<FxQueue>,
     end_button: Query<&bevy::ui::RelativeCursorPosition, With<crate::hud::EndTurnButton>>,
 ) {
+    if keys.just_pressed(KeyCode::KeyH)
+        && let Some(i) = game.lesson
+    {
+        game.lesson = if i < 3 { Some(i + 1) } else { Some(4) };
+        return;
+    }
     if keys.just_pressed(KeyCode::Escape) {
         if game.selected.is_some() {
             game.selected = None;
@@ -478,7 +509,7 @@ pub fn input(
         return;
     }
     let over_button = end_button.iter().any(|r| r.cursor_over());
-    if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) || (over_button && mouse.just_pressed(MouseButton::Left)) {
+    if keys.just_pressed(opts.end()) || keys.just_pressed(KeyCode::Enter) || (over_button && mouse.just_pressed(MouseButton::Left)) {
         do_action(Action::EndTurn, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
         return;
     }
@@ -497,6 +528,12 @@ pub fn input(
         }
         return;
     }
+    if keys.just_pressed(opts.skill())
+        && let (Some(unit), Some(to)) = (game.selected, game.hover)
+    {
+        do_action(Action::Skill { unit, to }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+        return;
+    }
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
@@ -504,6 +541,10 @@ pub fn input(
     let side = game.battle.active;
     let at = game.battle.unit_at(h).map(|u| (u.id, u.side, u.attacked));
     if let Some(sel) = game.selected {
+        if keys.pressed(KeyCode::ShiftLeft) && game.battle.deploying() {
+            do_action(Action::Deploy { unit: sel, to: h }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
+            return;
+        }
         if let Some((target, s, _)) = at
             && s != side
             && game.battle.can_attack(sel, target)
@@ -515,7 +556,7 @@ pub fn input(
         if at.is_none() && game.battle.reachable(sel).contains_key(&h) {
             do_action(Action::Move { unit: sel, to: h }, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
             // saldıracak kimse yoksa seçim kalkar
-            if game.battle.targets(sel).is_empty() {
+            if game.battle.targets(sel).is_empty() && (game.battle.used || !game.battle.map.keys().any(|h| game.battle.valid_skill(sel, *h))) {
                 game.selected = None;
             }
             return;
@@ -555,7 +596,13 @@ pub fn ai_drive(
     }
     game.ai_wait = match action {
         Action::EndTurn => 0.8,
-        _ => if shot.active() { 0.05 } else { 0.15 },
+        _ => {
+            if shot.active() {
+                0.05
+            } else {
+                0.15
+            }
+        }
     };
     do_action(action, &mut game, &mut commands, &views, &mut dice, &mut last, &mut sfx, &mut fx);
 }
@@ -577,22 +624,36 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
         }
         match e {
             Event::TurnStart { side, round } => {
-                let who = if game.mode == crate::Mode::Play(*side) || game.mode == crate::Mode::HotSeat { "Senin sıran" } else { "Karşı taraf" };
-                banner.show(format!("TUR {round} · {}", lang::side(*side).to_uppercase()), who, side_color(*side), 1.6);
+                let who = if game.mode == crate::Mode::Play(*side) || game.mode == crate::Mode::HotSeat {
+                    lang::tr("Senin sıran", "Your turn")
+                } else {
+                    lang::tr("Karşı taraf", "Opponent")
+                };
+                banner.show(localized!("TUR {round} · {}", "ROUND {round} · {}", lang::side(*side).to_uppercase()), who, side_color(*side), 1.6);
                 sfx.play(Cue::Turn, 0.5, if *side == Side::Heaven { 1.0 } else { 0.8 });
             }
             Event::BloodMoon => {
-                banner.show("KIZIL AY", "Gökler kan yağmuruyla sulanıyor. İsyan +1 saldırı zarı.", REBEL_RED, 2.6);
+                banner.show(
+                    lang::tr("KIZIL AY", "BLOOD MOON"),
+                    lang::tr("Gökler kan yağmuruyla sulanıyor. İsyan +1 saldırı zarı.", "Blood rains down. Rebels gain one attack die."),
+                    REBEL_RED,
+                    2.6,
+                );
                 sfx.play(Cue::Defect, 0.4, 1.3);
             }
             Event::Defected { unit } => {
                 let name = game.unit_name(*unit);
-                banner.show(format!("{} SAF DEĞİŞTİRDİ", name.to_uppercase()), "Şüphe galip geldi.", REBEL_RED, 3.0);
+                banner.show(
+                    localized!("{} SAF DEĞİŞTİRDİ", "{} DEFECTED", name.to_uppercase()),
+                    lang::tr("Şüphe galip geldi.", "A change of allegiance."),
+                    REBEL_RED,
+                    3.0,
+                );
                 sfx.play(Cue::Defect, 0.8, 1.0);
                 fx.push(Fx::Defect { unit: *unit });
             }
             Event::Victory { side, reason } => {
-                banner.show(format!("{} KAZANDI", lang::side(*side).to_uppercase()), lang::reason(*reason), side_color(*side), 9999.0);
+                banner.show(localized!("{} KAZANDI", "{} WON", lang::side(*side).to_uppercase()), lang::reason(*reason), side_color(*side), 9999.0);
             }
             _ => {}
         }
@@ -759,11 +820,8 @@ pub fn marks(
     let b = &game.battle;
     let show = game.human_turn() && !busy(&dice, &walkers);
     let reach = game.selected.filter(|_| show).map(|s| b.reachable(s)).unwrap_or_default();
-    let targets: Vec<Hex> = game
-        .selected
-        .filter(|_| show)
-        .map(|s| b.targets(s).iter().filter_map(|t| b.unit(*t).map(|u| u.hex)).collect())
-        .unwrap_or_default();
+    let targets: Vec<Hex> =
+        game.selected.filter(|_| show).map(|s| b.targets(s).iter().filter_map(|t| b.unit(*t).map(|u| u.hex)).collect()).unwrap_or_default();
     let sel_hex = game.selected.and_then(|s| b.unit(s)).map(|u| u.hex);
     for (m, mut vis, mut mat) in &mut q {
         let h = m.0;
@@ -801,7 +859,12 @@ pub struct Joint {
     owner: Entity,
 }
 
-pub fn find_joints(mut commands: Commands, names: Query<(Entity, &Name, &Transform), Added<Name>>, parents: Query<&ChildOf>, owners: Query<(), With<UnitView>>) {
+pub fn find_joints(
+    mut commands: Commands,
+    names: Query<(Entity, &Name, &Transform), Added<Name>>,
+    parents: Query<&ChildOf>,
+    owners: Query<(), With<UnitView>>,
+) {
     for (e, name, t) in &names {
         let part = match name.as_str() {
             "WingL" => 0,

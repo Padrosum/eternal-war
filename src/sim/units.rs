@@ -46,6 +46,9 @@ pub enum Kind {
     Asmodeus,
     Astaroth,
     Satan,
+    Uriel,
+    Sentinel,
+    Fallen,
 }
 
 /// Komutan yeteneği.
@@ -95,7 +98,7 @@ const fn st(hp: u8, atk: u8, def: u8, mov: u8, range: u8, hero: bool, ability: A
 }
 
 impl Kind {
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 24;
     pub const LORDS: [Kind; 7] = [Kind::Mammon, Kind::Belphegor, Kind::Baal, Kind::Beelzebub, Kind::Asmodeus, Kind::Astaroth, Kind::Satan];
 
     pub const ALL: [Kind; Kind::COUNT] = [
@@ -120,11 +123,17 @@ impl Kind {
         Kind::Asmodeus,
         Kind::Astaroth,
         Kind::Satan,
+        Kind::Uriel,
+        Kind::Sentinel,
+        Kind::Fallen,
     ];
 
     pub fn stats(self) -> Stats {
         use Ability as A;
         match self {
+            Kind::Uriel => st(6, 4, 2, 4, 1, true, A::None),
+            Kind::Sentinel => st(5, 2, 4, 2, 1, false, A::None),
+            Kind::Fallen => st(4, 4, 2, 4, 1, false, A::None),
             Kind::Guard => st(4, 3, 3, 3, 1, false, A::None),
             Kind::Archer => st(3, 3, 1, 3, 3, false, A::None),
             Kind::Seraph => st(3, 4, 2, 5, 1, false, A::None),
@@ -162,7 +171,7 @@ impl Kind {
     /// Birliğin ilk safı (Azazel ve Semyaza Göksel Ordu'da başlar).
     pub fn native_side(self) -> Side {
         match self {
-            Kind::RedDemon | Kind::Imp | Kind::Hooded | Kind::EyeBeast | Kind::Lucifer => Side::Rebel,
+            Kind::Fallen | Kind::RedDemon | Kind::Imp | Kind::Hooded | Kind::EyeBeast | Kind::Lucifer => Side::Rebel,
             k if k.is_lord() => Side::Rebel,
             _ => Side::Heaven,
         }
@@ -170,6 +179,9 @@ impl Kind {
 
     pub fn model(self) -> &'static str {
         match self {
+            Kind::Uriel => "uriel",
+            Kind::Sentinel => "sentinel",
+            Kind::Fallen => "fallen",
             Kind::Guard => "angel_guard",
             Kind::Archer => "angel_archer",
             Kind::Seraph => "seraph",
@@ -211,15 +223,8 @@ pub enum Terrain {
 }
 
 impl Terrain {
-    pub const ALL: [Terrain; 7] = [
-        Terrain::Cloud,
-        Terrain::Marble,
-        Terrain::Throne,
-        Terrain::Garden,
-        Terrain::Pillars,
-        Terrain::Blood,
-        Terrain::Shadow,
-    ];
+    pub const ALL: [Terrain; 7] =
+        [Terrain::Cloud, Terrain::Marble, Terrain::Throne, Terrain::Garden, Terrain::Pillars, Terrain::Blood, Terrain::Shadow];
 
     pub fn move_cost(self) -> u8 {
         match self {
