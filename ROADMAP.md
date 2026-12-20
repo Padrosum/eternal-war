@@ -4,9 +4,9 @@ Yeni Yaratılış'ın birinci çağ isyanı: gökte Göksel Ordu ile Lucifer'in 
 altıgen haritada d6 zar havuzuyla. Bu belge neyin bittiğini ve sırada ne
 olduğunu gösterir; sıralama değişebilir, her sürüm oynanabilir kalır.
 
-## 20 Aralık 2026 · v1.0 sonrası yerel geliştirme sürümü
+## 20 Aralık 2026 · v1.1.0 · İkinci Çağ
 
-Sürüm adları planlama hedefleridir. Bu değişiklikler henüz yayımlanmadı. [Oynanış ve kurulum](docs/sonrasi.md).
+Tablodaki sürüm adları ilk planlama hedeflerini gösterir. Oynanabilir özellikler [v1.1.0](docs/surum-notlari/v1.1.0.md) kapsamında bir araya geldi. [Oynanış ve kurulum](docs/sonrasi.md).
 
 | Hedef | Oynanabilir kapsam | Kalan çalışma |
 |---|---|---|

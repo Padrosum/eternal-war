@@ -13,10 +13,9 @@ modundan, anlatıcı yerel Kokoro-82M; yeniden üretmek için [trailer/README.md
 
 ![Savaş](docs/savas.png)
 
-## v1.0.0 sonrası yenilikler
+## v1.1.0 yenilikleri
 
-> Bu özellikler GitHub'daki `main` dalında. v1.0.0 indirme paketleri önceki sürümü içeriyor.
-> Yeni içeriği denemek için [kaynak koddan çalıştır](#derleme).
+[Sürüm notları](docs/surum-notlari/v1.1.0.md) · [İndirme seçenekleri](#indir) · [Kaynak koddan çalıştır](#derleme)
 
 ### İkinci Çağ
 
@@ -147,7 +146,7 @@ Menüde **T** öğretici savaş açar. **H** dört ders arasında ilerler. Öğr
 
 ## Kayıt
 
-`main` dalında oyun, seçilen yuvada henüz v5 kaydı yoksa geçerli v4 kaydını
+v1.1.0 sürümünde oyun, seçilen yuvada henüz v5 kaydı yoksa geçerli v4 kaydını
 ilk kullanımda yeni dosyaya kopyalar. Özgün `kayit-v4-N.txt` dosyası korunur.
 **P** ile izlediğin tekrarlar kayıt yuvasını değiştirmez.
 
