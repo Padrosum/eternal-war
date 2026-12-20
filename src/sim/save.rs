@@ -8,8 +8,8 @@ use super::campaign::{Campaign, Clash};
 use super::hex::Hex;
 use super::units::{Kind, Side};
 
-/// Sürüm 3: cehennem efendileri (eski sürümlerin kayıtları okunmaz, yok sayılır).
-pub const MAGIC: &str = "eternal-war-kayit 3";
+/// Sürüm 4: yeni ordular (eski sürümlerin kayıtları okunmaz, yok sayılır).
+pub const MAGIC: &str = "eternal-war-kayit 4";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveData {
@@ -45,19 +45,24 @@ fn setup_text(s: &Setup) -> String {
     for w in c.wounds {
         out.push_str(&format!(" {w}"));
     }
+    out.push_str(&format!(" {} {} {}", s.level, s.region, s.veterans));
     out
 }
 
 fn parse_setup(t: &str) -> Option<Setup> {
     let v: Vec<u64> = t.split_whitespace().map(|x| x.parse().ok()).collect::<Option<_>>()?;
-    if v.len() != 11 + Kind::COUNT {
+    if v.len() != 14 + Kind::COUNT {
         return None;
     }
     let mut wounds = [0u8; Kind::COUNT];
     for (i, w) in wounds.iter_mut().enumerate() {
         *w = v[11 + i] as u8;
     }
+    let i = 11 + Kind::COUNT;
     Some(Setup {
+        level: v[i].min(2) as u8,
+        region: v[i + 1].min(4) as u8,
+        veterans: v[i + 2] as u32,
         front: *Front::ALL.get(v[0] as usize)?,
         size: *ArmySize::ALL.get(v[1] as usize)?,
         seed: v[2],
@@ -79,6 +84,10 @@ impl SaveData {
             out.push_str(&format!("pending {}\n", c.pending.map(|p| p as i64).unwrap_or(-1)));
             let owners: String = c.map.regions.iter().map(|r| if r.owner == Side::Rebel { '1' } else { '0' }).collect();
             out.push_str(&format!("owners {owners}\n"));
+            out.push_str(&format!("progress {} {} {} {}\n", c.veterans, c.choice as u8, c.bonus as u8, c.lost));
+            for line in &c.history {
+                out.push_str(&format!("history {line}\n"));
+            }
             for r in &c.results {
                 out.push_str(&format!("result {} {} {} {}\n", r.region, r.attacker.index(), r.winner.index(), r.reason.index()));
             }
@@ -87,6 +96,8 @@ impl SaveData {
             out.push_str(&format!("battle {}\n", setup_text(setup)));
             for a in acts {
                 out.push_str(&match a {
+                    Action::Deploy { unit, to } => format!("p {unit} {} {}\n", to.q, to.r),
+                    Action::Skill { unit, to } => format!("s {unit} {} {}\n", to.q, to.r),
                     Action::Move { unit, to } => format!("m {unit} {} {}\n", to.q, to.r),
                     Action::Attack { unit, target } => format!("a {unit} {target}\n"),
                     Action::EndTurn => "e\n".into(),
@@ -125,6 +136,17 @@ impl SaveData {
                         r.owner = if ch == '1' { Side::Rebel } else { Side::Heaven };
                     }
                 }
+                "progress" => {
+                    let v = nums()?;
+                    let c = data.campaign.as_mut()?;
+                    c.veterans = *v.first()? as u32;
+                    c.choice = *v.get(1)? != 0;
+                    c.bonus = *v.get(2)? != 0;
+                    c.lost = *v.get(3)? as u8;
+                }
+                "history" => {
+                    data.campaign.as_mut()?.history.push(rest.to_string());
+                }
                 "result" => {
                     let v = nums()?;
                     let r = Clash {
@@ -136,10 +158,16 @@ impl SaveData {
                     data.campaign.as_mut()?.results.push(r);
                 }
                 "battle" => data.battle = Some((parse_setup(rest)?, Vec::new())),
-                "m" => {
+                "p" | "s" | "m" => {
                     let v = nums()?;
                     let to = Hex::new(*v.get(1)? as i32, *v.get(2)? as i32);
-                    data.battle.as_mut()?.1.push(Action::Move { unit: *v.first()? as u32, to });
+                    data.battle.as_mut()?.1.push(if key == "p" {
+                        Action::Deploy { unit: *v.first()? as u32, to }
+                    } else if key == "s" {
+                        Action::Skill { unit: *v.first()? as u32, to }
+                    } else {
+                        Action::Move { unit: *v.first()? as u32, to }
+                    });
                 }
                 "a" => {
                     let v = nums()?;
@@ -150,6 +178,11 @@ impl SaveData {
                 _ => return None,
             }
         }
+        if let Some(c) = &data.campaign
+            && (c.pending.is_some_and(|i| i >= c.map.regions.len()) || c.results.iter().any(|r| r.region >= c.map.regions.len()))
+        {
+            return None;
+        }
         Some(data)
     }
 }
@@ -157,6 +190,8 @@ impl SaveData {
 /// Eylemi kurallara uygular; geçersizse `false`.
 pub fn apply(b: &mut Battle, a: Action) -> bool {
     match a {
+        Action::Deploy { unit, to } => b.deploy(unit, to),
+        Action::Skill { unit, to } => b.cast(unit, to),
         Action::Move { unit, to } => b.move_unit(unit, to).is_some(),
         Action::Attack { unit, target } => b.attack(unit, target).is_some(),
         Action::EndTurn => {
@@ -201,6 +236,11 @@ mod tests {
         camp.map.regions[2].owner = Side::Rebel;
         camp.turn = Side::Heaven;
         camp.pending = camp.ai_choice();
+        camp.choice = true;
+        camp.bonus = true;
+        camp.veterans = 12;
+        camp.lost = 2;
+        camp.history.push("x 2 4 99".into());
         camp.carry.fallen = 1 << 7;
         camp.carry.wounds[3] = 2;
         let data = SaveData { mode: 1, base: setup, campaign: Some(camp), battle: Some((setup, acts.clone())) };
@@ -217,6 +257,22 @@ mod tests {
         for (x, y) in r.units.iter().zip(&b.units) {
             assert_eq!((x.id, x.hp, x.hex, x.side), (y.id, y.hp, y.hex, y.side));
         }
+    }
+
+    #[test]
+    fn opening_replays_deployment_and_skill_lock() {
+        let setup = Setup::default();
+        let battle = Battle::new(setup);
+        let unit = battle.alive(Side::Heaven).find(|u| u.kind == Kind::Michael).unwrap().id;
+        let to = *battle.map.keys().find(|h| h.to_offset().0 == 0 && battle.unit_at(**h).is_none()).unwrap();
+        let acts = vec![Action::Deploy { unit, to }, Action::Skill { unit, to }];
+        let data = SaveData { mode: 2, base: setup, campaign: None, battle: Some((setup, acts)) };
+        let (s, a) = SaveData::from_text(&data.to_text()).unwrap().battle.unwrap();
+        let mut restored = replay(s, &a).unwrap();
+        assert_eq!(restored.shield, Some(unit));
+        assert_eq!(restored.unit(unit).unwrap().hex, to);
+        assert!(restored.used);
+        assert!(!restored.cast(unit, to));
     }
 
     #[test]

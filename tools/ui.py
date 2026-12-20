@@ -157,8 +157,8 @@ def keycap(size=24):
     return img
 
 
-HEAVEN = ["angel_guard", "angel_archer", "seraph", "michael", "gabriel", "raphael", "azrael", "azazel", "semyaza"]
-REBEL = ["red_demon", "imp", "hooded", "eye_beast", "lucifer",
+HEAVEN = ["uriel", "sentinel", "angel_guard", "angel_archer", "seraph", "michael", "gabriel", "raphael", "azrael", "azazel", "semyaza"]
+REBEL = ["fallen", "red_demon", "imp", "hooded", "eye_beast", "lucifer",
          "mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan"]
 
 

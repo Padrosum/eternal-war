@@ -10,12 +10,12 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::RelativeCursorPosition;
 
-use crate::board::{side_text, HEAVEN_GOLD};
-use crate::hud::{bg, font, hint_rows, shadow, Art, Fonts, BLOOD, BONE, DIM};
+use crate::board::{HEAVEN_GOLD, side_text};
+use crate::hud::{Art, BLOOD, BONE, DIM, Fonts, bg, font, hint_rows, shadow};
 use crate::sim::campaign::{Campaign, Ending, MAX_STEPS};
 use crate::sim::units::Side;
 use crate::sound::{Cue, Sfx};
-use crate::{harita, lang, store, Banner, Control, Game, Screen};
+use crate::{Banner, Control, Game, Screen, harita, lang, store};
 
 #[derive(Component)]
 pub struct SeferRoot;
@@ -78,7 +78,13 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
                 ..default()
             })
             .with_children(|p| {
-                p.spawn((Text::new(lang::CAMPAIGN), font(&f.display, 28.0), TextColor(HEAVEN_GOLD), shadow()));
+                p.spawn((
+                    Text::new(lang::CAMPAIGN),
+                    crate::options::Hint(lang::CAMPAIGN.into()),
+                    font(&f.display, 28.0),
+                    TextColor(HEAVEN_GOLD),
+                    shadow(),
+                ));
                 p.spawn(text(INFO_SCORE, &f.bold, 15.0, DIM));
                 p.spawn((text(INFO_TURN, &f.bold, 18.0, BONE), Node { margin: UiRect::top(Val::Px(10.0)), ..default() }));
                 // hedef ya da son: parşömen fiş
@@ -118,7 +124,12 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
             })
             .with_children(|p| {
                 p.spawn((
-                    Node { width: Val::Percent(100.0), max_height: Val::Percent(100.0), aspect_ratio: Some(harita::W as f32 / harita::H as f32), ..default() },
+                    Node {
+                        width: Val::Percent(100.0),
+                        max_height: Val::Percent(100.0),
+                        aspect_ratio: Some(harita::W as f32 / harita::H as f32),
+                        ..default()
+                    },
                     ImageNode::new(image.clone()),
                     RelativeCursorPosition::default(),
                     MapImage,
@@ -169,8 +180,12 @@ pub fn after_battle(mut game: ResMut<Game>) {
     let battle = game.battle.clone();
     if let Some(c) = game.campaign.as_mut() {
         c.record(&battle);
+        let award = c.achievement();
+        if (award == 1 && game.control(Side::Heaven) == Control::Human) || (award == 2 && game.control(Side::Rebel) == Control::Human) {
+            store::unlock(award);
+        }
         store::write(&game);
-    } else {
+    } else if game.lesson.is_none() {
         store::clear();
     }
 }
@@ -197,12 +212,17 @@ pub fn input(
         *screen = Screen::Menu;
         return;
     };
+    if c.ending().is_none() && keys.just_pressed(KeyCode::KeyV) {
+        c.choice = !c.choice;
+        game.campaign = Some(c.clone());
+        store::write(&game);
+    }
+    if c.ending().is_some() && keys.just_pressed(KeyCode::KeyH) {
+        c.page = (c.page + 1) % (1 + c.history.len().div_ceil(6));
+        game.campaign = Some(c.clone());
+    }
     // imlecin altındaki bölge
-    art.hover = map
-        .iter()
-        .filter(|r| r.cursor_over())
-        .find_map(|r| r.normalized)
-        .and_then(|p| c.map.region_at(p.x + 0.5, p.y + 0.5));
+    art.hover = map.iter().filter(|r| r.cursor_over()).find_map(|r| r.normalized).and_then(|p| c.map.region_at(p.x + 0.5, p.y + 0.5));
     if c.ending().is_some() {
         if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
             // sefer bitti: kayıt silinir, menüye dönülür
@@ -244,7 +264,7 @@ pub fn input(
     let r = &c.map.regions[region];
     banner.show(
         r.name.to_uppercase(),
-        format!("{} saldırıyor · {}\n{}", lang::side(c.turn), lang::front(r.front), lang::front_lore(r.front)),
+        localized!("{} saldırıyor · {}\n{}", "{} attacks · {}\n{}", lang::side(c.turn), lang::front(r.front), lang::front_lore(r.front)),
         crate::board::side_color(c.turn),
         4.0,
     );
@@ -334,10 +354,10 @@ pub fn show(
         let r = &c.map.regions[l.0];
         let mut sub = lang::front(r.front).to_string();
         if r.capital.is_some() {
-            sub = format!("BAŞKENT · {sub}");
+            sub = localized!("BAŞKENT · {sub}", "CAPITAL · {sub}");
         }
         if c.pending == Some(l.0) && c.ending().is_none() {
-            sub = format!("HEDEF · {sub}");
+            sub = localized!("HEDEF · {sub}", "TARGET · {sub}");
         }
         let name_c = if c.pending == Some(l.0) && c.ending().is_none() { HEAVEN_GOLD.mix(&BONE, 0.2) } else { side_text(r.owner) };
         for chip in kids.iter() {
@@ -360,11 +380,12 @@ pub fn show(
 
     // bilgi levhası
     let you = |s: Side| match game.control(s) {
-        Control::Human => "sen",
-        Control::Ai => "yapay zekâ",
+        Control::Human => lang::tr("sen", "you"),
+        Control::Ai => lang::tr("yapay zekâ", "AI"),
     };
-    let score = format!(
+    let score = localized!(
         "Göksel Ordu {} · İsyan {} bölge\nSavaş {}/{} · harita tohumu {}",
+        "Heaven {} · Rebels {} regions\nBattle {}/{} · Seed {}",
         c.map.owned(Side::Heaven),
         c.map.owned(Side::Rebel),
         c.results.len(),
@@ -372,10 +393,13 @@ pub fn show(
         c.seed
     );
     let (turn, turn_c) = match c.ending() {
-        Some(_) => ("Sefer bitti.".to_string(), BONE),
-        None if human => (format!("{} saldırıyor ({}): haritadan bir hedef seç.", lang::side(c.turn), you(c.turn)), side_text(c.turn)),
+        Some(_) => (lang::tr("Sefer bitti.", "Campaign ended.").to_string(), BONE),
+        None if human => (
+            localized!("{} saldırıyor ({}): haritadan bir hedef seç.", "{} attacks ({}). Select a target.", lang::side(c.turn), you(c.turn)),
+            side_text(c.turn),
+        ),
         None => (
-            format!("{} saldırıyor ({}). Savunmaya hazırlan.", lang::side(c.turn), you(c.turn)),
+            localized!("{} saldırıyor ({}). Savunmaya hazırlan.", "{} attacks ({}). Prepare to defend.", lang::side(c.turn), you(c.turn)),
             side_text(c.turn),
         ),
     };
@@ -388,16 +412,31 @@ pub fn show(
                 Ending::Eternal => crate::hud::INK,
                 Ending::Divided => Color::srgb(0.51, 0.086, 0.063),
             };
-            (t.to_string(), col, String::new(), format!("{b}\n\nEnter: menüye dön"))
+            (
+                t.to_string(),
+                col,
+                String::new(),
+                localized!(
+                    "{b}\n\nH · Tarihçe  {}/{}\nEnter: menüye dön",
+                    "{b}\n\nH · History {}/{}\nEnter · menu",
+                    c.page,
+                    c.history.len().div_ceil(6)
+                ),
+            )
         }
         None => match focus {
             Some(i) => {
                 let r = &c.map.regions[i];
-                let owner = format!("{} toprağı{}", lang::side(r.owner), if r.capital.is_some() { " · başkent" } else { "" });
+                let owner = localized!(
+                    "{} toprağı{}",
+                    "{} territory{}",
+                    lang::side(r.owner),
+                    if r.capital.is_some() { lang::tr(" · başkent", " · capital") } else { "" }
+                );
                 let state = if c.pending == Some(i) {
-                    "\n\nEnter: savaşa"
+                    lang::tr("\n\nEnter: savaşa", "\n\nEnter · fight")
                 } else if targets.contains(&i) && human {
-                    "\n\nTıkla: hedef yap"
+                    lang::tr("\n\nTıkla: hedef yap", "\n\nClick to target")
                 } else {
                     ""
                 };
@@ -405,13 +444,65 @@ pub fn show(
                     Side::Heaven => Color::srgb(0.40, 0.25, 0.02),
                     Side::Rebel => Color::srgb(0.51, 0.086, 0.063),
                 };
-                (r.name.to_string(), ink, format!("{owner} · {}\nEfendisi: {}", lang::front(r.front), lang::kind(r.lord)), format!("{}{state}", lang::front_lore(r.front)))
+                (
+                    r.name.to_string(),
+                    ink,
+                    localized!("{owner} · {}\nEfendisi: {}", "{owner} · {}\nLord · {}", lang::front(r.front), lang::kind(r.lord)),
+                    format!(
+                        "{}\n{}\nV · {}{}",
+                        [
+                            lang::tr("Kutsal pınar · her tur +1 can", "Spring · heal 1 per turn"),
+                            lang::tr("Kale · savunana +1 zar", "Fort · defenders gain one die"),
+                            lang::tr("Geçit · fetihle ek saldırı", "Pass · bonus attack on conquest")
+                        ][c.feature(i) as usize],
+                        [
+                            lang::tr("Haberci kapıda. Takviye istiyor.", "The messenger offers reinforcements."),
+                            lang::tr("İhanet söylentisi yayıldı. Yaralıları topla.", "Rumours of betrayal. Tend the wounded?"),
+                            lang::tr("Ay kızarıyor. Gece yürüyelim mi?", "The moon turns red. March at night?")
+                        ][c.event()],
+                        if c.choice {
+                            [
+                                lang::tr("Takviye çağır", "Call reinforcements"),
+                                lang::tr("Yaraları sar", "Heal the wounded"),
+                                lang::tr("Kızıl Ay açık", "Blood Moon on"),
+                            ][c.event()]
+                        } else {
+                            lang::tr("Reddet", "Decline")
+                        },
+                        state
+                    ),
+                )
             }
             None => (String::new(), crate::hud::INK, String::new(), String::new()),
         },
     };
-    let notes = if c.results.is_empty() {
-        lang::CAMPAIGN_INTRO.to_string()
+    let notes = if c.ending().is_some() && c.page > 0 {
+        c.history
+            .iter()
+            .skip((c.page - 1) * 6)
+            .take(6)
+            .filter_map(|line| {
+                let h = line.starts_with("x ");
+                let v = line.trim_start_matches("x ").split_whitespace().map(str::parse::<usize>).collect::<Result<Vec<_>, _>>().ok()?;
+                let [a, b, d] = v[..] else { return None };
+                if !h {
+                    return Some(format!("{}. {} · {}", d, c.map.regions.get(a)?.name, lang::side(if b == 0 { Side::Heaven } else { Side::Rebel })));
+                }
+                let who = lang::kind(*crate::sim::units::Kind::ALL.get(b)?);
+                Some(if d == 99 {
+                    localized!("T{a} · {who} saf değiştirdi", "R{a} · {who} defected")
+                } else {
+                    format!("T{a} · {who} → {}", lang::kind(*crate::sim::units::Kind::ALL.get(d)?))
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else if c.results.is_empty() {
+        lang::tr(
+            lang::CAMPAIGN_INTRO,
+            "Attack adjacent territory. A victory grants two reinforcements. Fallen officers miss one battle. Hold your capital.",
+        )
+        .to_string()
     } else {
         let last = c.ending().is_some();
         c.notes

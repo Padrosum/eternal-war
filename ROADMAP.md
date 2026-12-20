@@ -4,6 +4,18 @@ Yeni Yaratılış'ın birinci çağ isyanı: gökte Göksel Ordu ile Lucifer'in 
 altıgen haritada d6 zar havuzuyla. Bu belge neyin bittiğini ve sırada ne
 olduğunu gösterir; sıralama değişebilir, her sürüm oynanabilir kalır.
 
+## 20 Aralık 2026 · 1.0.0
+
+v0.2–v1.0 oynanış kapsamı tamamlandı. [Kontroller ve kayıtlar](README.md) · [Mağaza taslağı](docs/v1/itch.md) · [Çevrim içi değerlendirmesi](docs/v1/cevrimici.md)
+
+- [x] v0.2 · 24 tür, etkin yetenekler, menzil ve hasar önizlemesi
+- [x] v0.3 · Zorluk, açılış konuşlanması ve sefer hedef seçimi
+- [x] v0.4 · Bölge etkileri, olaylar, gaziler ve tarihçe
+- [x] v0.5 · F2 ayarları, İngilizce oyun arayüzü, kumanda girişleri ve müzikler
+- [x] v1.0 · Üç yuva, otomatik kayıt, sıcak koltuk, öğretici, başarımlar, görseller ve video
+- [ ] Fiziksel kumanda ve Windows paketiyle oynama denemesi
+- [ ] Mevcut itch.io sayfasındaki dosya bağlantılarını güncelleme
+
 ## v0.1.0 — İlk sürüm (bitti)
 
 - Altıgen savaş: iki taraf, 21 birlik, d6 zar havuzu (vuruş 4+, Azrail 3+; savunma 5+), karşılık saldırısı.

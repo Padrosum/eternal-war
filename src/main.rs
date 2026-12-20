@@ -7,18 +7,20 @@
 //! isyan, cephe cephe: altıgen tahtada sıra tabanlı savaş, d6 zar havuzu.
 //! Görüntü Infernal Till'in PS2 hattı ve modelleriyle.
 
+macro_rules! localized {($tr:literal,$en:literal $(,$arg:expr)* $(,)?)=>{if crate::lang::en(){format!($en $(,$arg)*)}else{format!($tr $(,$arg)*)}};}
 mod board;
 mod dice;
+mod options;
 // Blender'ın yazdığı yüz dönmeleri: 0.707107 gibi değerler sabit değil, ölçümdür.
 #[allow(clippy::approx_constant)]
 mod dice_faces;
+mod fx;
+mod harita;
 mod hud;
 mod kitap;
 mod lang;
 mod lore;
 mod menu;
-mod fx;
-mod harita;
 mod ps2;
 mod rec;
 mod sefer;
@@ -63,6 +65,7 @@ impl Mode {
 
 #[derive(Resource)]
 pub struct Game {
+    pub lesson: Option<usize>,
     pub battle: Battle,
     pub mode: Mode,
     pub selected: Option<u32>,
@@ -85,6 +88,7 @@ pub struct Game {
 impl Game {
     pub fn new(setup: Setup, mode: Mode) -> Game {
         Game {
+            lesson: None,
             battle: Battle::new(setup),
             mode,
             selected: None,
@@ -122,12 +126,7 @@ impl Game {
     }
 
     pub fn unit_name(&self, id: u32) -> String {
-        self.battle
-            .units
-            .iter()
-            .find(|u| u.id == id)
-            .map(|u| lang::kind(u.kind).to_string())
-            .unwrap_or_default()
+        self.battle.units.iter().find(|u| u.id == id).map(|u| lang::kind(u.kind).to_string()).unwrap_or_default()
     }
 }
 
@@ -214,74 +213,84 @@ fn main() {
 
     let mut app = App::new();
     app.add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        name: Some("eternal-war".into()),
-                        title: "The Being One: Eternal War".into(),
-                        resolution: if rec_mode { WindowResolution::new(1920, 1080) } else if shot_mode { WindowResolution::new(1600, 900) } else { WindowResolution::new(1280, 720) },
-                        resizable: !shot_mode,
-                        present_mode: if shot_mode { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
-                        ..default()
-                    }),
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    name: Some("eternal-war".into()),
+                    title: "The Being One: Eternal War".into(),
+                    resolution: if rec_mode {
+                        WindowResolution::new(1920, 1080)
+                    } else if shot_mode {
+                        WindowResolution::new(1600, 900)
+                    } else {
+                        WindowResolution::new(1280, 720)
+                    },
+                    resizable: !shot_mode,
+                    present_mode: if shot_mode { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
                     ..default()
-                })
-                .set(AssetPlugin { file_path: resolve_assets_path(), ..default() }),
-        )
-        .add_plugins(ps2::Ps2Plugin)
-        .insert_resource(ClearColor(Color::srgb(0.95, 0.8, 0.6)))
-        .insert_resource(game)
-        .insert_resource(screen)
-        .insert_resource(menu::MenuState::new(setup))
-        .insert_resource(Shot { path: shot_path, stage: 0 })
-        .init_resource::<Banner>()
-        .init_resource::<LastCombat>()
-        .init_resource::<dice::DiceShow>()
-        .init_resource::<board::CamRig>()
-        .init_resource::<board::Weather>()
-        .init_resource::<fx::FxQueue>()
-        .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sefer::setup, kitap::setup, fx::setup, sound::setup).chain())
-        .add_systems(
-            Update,
+                }),
+                ..default()
+            })
+            .set(AssetPlugin { file_path: resolve_assets_path(), ..default() }),
+    )
+    .add_plugins(ps2::Ps2Plugin)
+    .insert_resource(ClearColor(Color::srgb(0.95, 0.8, 0.6)))
+    .insert_resource(game)
+    .insert_resource(screen)
+    .insert_resource(menu::MenuState::new(setup))
+    .insert_resource(Shot { path: shot_path, stage: 0 })
+    .init_resource::<options::Options>()
+    .add_systems(Startup, options::spawn.after(hud::setup))
+    .add_systems(PreUpdate, options::controls.after(bevy::input::InputSystems))
+    .init_resource::<Banner>()
+    .init_resource::<LastCombat>()
+    .init_resource::<dice::DiceShow>()
+    .init_resource::<board::CamRig>()
+    .init_resource::<board::Weather>()
+    .init_resource::<fx::FxQueue>()
+    .add_systems(Startup, (board::setup, dice::setup, hud::setup, menu::setup, sefer::setup, kitap::setup, fx::setup, sound::setup).chain())
+    .add_systems(
+        Update,
+        (
             (
-                (
-                    board::rebuild,
-                    board::camera_control,
-                    board::pick,
-                    menu::input.run_if(in_menu),
-                    kitap::input,
-                    sefer::input.run_if(in_campaign),
-                    board::input.run_if(in_battle),
-                    board::ai_drive.run_if(in_battle),
-                    board::pump_events,
-                    sefer::after_battle,
-                    board::walk,
-                    board::sync_units,
-                    board::marks,
-                )
-                    .chain(),
-                (
-                    board::find_joints,
-                    board::animate_joints,
-                    board::weather,
-                    dice::run,
-                    hud::update,
-                    hud::banner,
-                    hud::verdict,
-                    hud::labels,
-                    menu::show,
-                    sefer::show,
-                    kitap::show,
-                    fx::spawn,
-                    fx::particles,
-                    fx::blood_rain,
-                    sound::play,
-                )
-                    .chain(),
+                board::rebuild,
+                board::camera_control,
+                board::pick,
+                menu::input.run_if(in_menu),
+                kitap::input,
+                sefer::input.run_if(in_campaign),
+                board::input.run_if(in_battle),
+                board::ai_drive.run_if(in_battle),
+                board::pump_events,
+                sefer::after_battle,
+                board::walk,
+                board::sync_units,
+                board::marks,
+            )
+                .chain()
+                .run_if(options::closed),
+            (
+                board::find_joints,
+                board::animate_joints,
+                board::weather,
+                dice::run,
+                hud::update,
+                hud::banner,
+                hud::verdict,
+                hud::labels,
+                menu::show,
+                sefer::show,
+                kitap::show,
+                fx::spawn,
+                fx::particles,
+                fx::blood_rain,
+                sound::play,
             )
                 .chain(),
         )
-        .add_systems(Update, (shot_capture, tick_banner));
+            .chain(),
+    )
+    .add_systems(Update, (shot_capture, tick_banner, options::hints));
     if let Some(r) = recording {
         rec::install(&mut app, r);
     }

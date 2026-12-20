@@ -1,5 +1,5 @@
 """Arayüz için ham çekimler (şeffaf zemin): renders/ui/<ad>.png.
-Infernal Till'in `blender/ui.py`'sinden: 21 birliğin kafa portresi.
+Infernal Till'in `blender/ui.py`'sinden: 24 birliğin kafa portresi.
 PS2 dither'ı ve demir çerçeve `tools/ui.py` ile, çıktı assets/ui/.
 """
 
@@ -76,7 +76,7 @@ def shoot(name, objs, size=160, tilt=12.0, margin=1.3, warm=1.0):
     bpy.ops.render.render(write_still=True)
 
 
-UNITS = ["angel_guard", "angel_archer", "seraph", "michael", "gabriel", "raphael", "azrael",
+UNITS = ["uriel", "sentinel", "fallen", "angel_guard", "angel_archer", "seraph", "michael", "gabriel", "raphael", "azrael",
          "azazel", "semyaza", "red_demon", "imp", "hooded", "eye_beast", "lucifer",
          "mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan"]
 LORDS = ("mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan")
@@ -98,7 +98,7 @@ def main():
         heads = head_of(objs)
         bpy.context.view_layer.update()
         lo, hi = bbox(heads)
-        angel = k not in ("red_demon", "imp", "hooded", "eye_beast", "lucifer") + LORDS
+        angel = k not in ("fallen", "red_demon", "imp", "hooded", "eye_beast", "lucifer") + LORDS
         lord = k in LORDS
         pad = (hi.z - lo.z) * (0.12 if angel else 0.22 if lord else 0.3)
         bpy.ops.mesh.primitive_cube_add(size=0.001, location=((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z - pad))

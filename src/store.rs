@@ -1,5 +1,5 @@
-//! Kayıt dosyası: `~/.local/share/eternal-war/kayit.txt` (Windows'ta
-//! `%APPDATA%\eternal-war\kayit.txt`). Biçim `sim::save`. Çekim kipinde
+//! Kayıt dosyası: `~/.local/share/eternal-war/kayit-v4-N.txt` (Windows'ta
+//! `%APPDATA%\eternal-war\kayit-v4-N.txt`). Biçim `sim::save`. Çekim kipinde
 //! (`EW_SHOT`) ve `EW_NOSAVE=1` ile hiçbir şey yazılmaz.
 
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ use crate::{Game, Mode};
 
 static EXISTS: AtomicBool = AtomicBool::new(false);
 
-fn disabled() -> bool {
+pub fn disabled() -> bool {
     std::env::var_os("EW_SHOT").is_some() || std::env::var_os("EW_NOSAVE").is_some()
 }
 
@@ -21,14 +21,19 @@ pub fn path() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
     #[cfg(not(target_os = "windows"))]
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-    base.map(|b| b.join("eternal-war").join("kayit.txt"))
+    let base =
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    base.map(|b| b.join("eternal-war").join(format!("kayit-v4-{}.txt", crate::options::SLOT.load(Ordering::Relaxed))))
 }
 
 /// Açılışta bir kez: kayıt var mı.
 pub fn init() {
+    if !disabled()
+        && let Some(p) = path()
+        && let Ok(s) = std::fs::read_to_string(p.with_file_name("achievements.txt"))
+    {
+        AWARDS.store(s.parse().unwrap_or(0), Ordering::Relaxed);
+    }
     let ok = !disabled() && path().is_some_and(|p| p.is_file());
     EXISTS.store(ok, Ordering::Relaxed);
 }
@@ -57,6 +62,9 @@ pub fn mode_of(code: u8) -> Mode {
 
 /// Oyunun şu anki hâlini yazar: süren savaş varsa eylemleriyle, yoksa yalnız sefer.
 pub fn write(game: &Game) {
+    if game.lesson.is_some() {
+        return;
+    }
     if disabled() {
         return;
     }
@@ -82,6 +90,27 @@ pub fn write(game: &Game) {
     }
 }
 
+static AWARDS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn awards() -> u8 {
+    AWARDS.load(Ordering::Relaxed)
+}
+pub fn award_text(bits: u8) -> String {
+    let names = if crate::lang::en() {
+        ["The Fall without losing an angel", "Heaven Divided with Lucifer alive"]
+    } else {
+        ["Hiç melek kaybetmeden Düşüş", "Lucifer düşmeden Gökler Bölündü"]
+    };
+    names.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, s)| format!("★ {s}")).collect::<Vec<_>>().join(" · ")
+}
+pub fn unlock(bits: u8) {
+    if disabled() || bits == 0 {
+        return;
+    }
+    AWARDS.fetch_or(bits, Ordering::Relaxed);
+    if let Some(p) = path() {
+        let _ = std::fs::write(p.with_file_name("achievements.txt"), awards().to_string());
+    }
+}
 pub fn clear() {
     if disabled() {
         return;
@@ -113,7 +142,7 @@ pub fn load(game: &mut Game) -> Option<bool> {
     }
     game.base = data.base;
     game.campaign = data.campaign;
-    game.push_log("Kayıttan sürdürülüyor.".into());
+    game.push_log(crate::lang::tr("Kayıttan sürdürülüyor.", "Resuming saved game.").into());
     Some(game.started)
 }
 
@@ -143,6 +172,24 @@ mod tests {
             g.actions.push(a);
         }
         write(&g);
+        assert!(exists());
+        let first = path().unwrap();
+        for slot in 2..=3 {
+            crate::options::SLOT.store(slot, Ordering::Relaxed);
+            init();
+            assert!(!exists());
+            assert_ne!(path().unwrap(), first);
+            g.lesson = Some(0);
+            write(&g);
+            assert!(!exists());
+            g.lesson = None;
+            write(&g);
+            assert!(exists());
+            clear();
+            assert!(first.is_file());
+        }
+        crate::options::SLOT.store(1, Ordering::Relaxed);
+        init();
         assert!(exists());
         let mut h = Game::new(Setup::default(), Mode::Watch);
         assert_eq!(load(&mut h), Some(true));

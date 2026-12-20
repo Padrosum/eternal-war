@@ -8,6 +8,8 @@ use super::units::{Ability, Side};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Deploy { unit: u32, to: Hex },
+    Skill { unit: u32, to: Hex },
     Move { unit: u32, to: Hex },
     Attack { unit: u32, target: u32 },
     EndTurn,
@@ -29,6 +31,9 @@ fn attack_score(b: &Battle, u: &Unit, at: Hex, e: &Unit) -> f32 {
     let mut moved = u.clone();
     moved.hex = at;
     let exp = b.expected_damage(&moved, e, at);
+    if b.setup.level == 0 {
+        return 10. - at.distance(e.hex) as f32;
+    }
     let kill = exp >= e.hp as f32 - 0.25;
     let s = e.kind.stats();
     let mut score = exp * 10.0 + if kill { 25.0 } else { 0.0 };
@@ -92,13 +97,41 @@ pub fn next_action(b: &Battle) -> Action {
     // menzilliler önce atar, komutanlar en son yürür
     units.sort_by_key(|u| (u.kind.is_leader(), u.kind.stats().range == 1, u.id));
 
+    if b.setup.level == 2 {
+        for u in units.iter().filter(|u| !u.moved && u.hp <= 2 && exposure(b, side, u.hex, 0) > 0) {
+            if let Some(&to) = b.reachable(u.id).keys().filter(|h| exposure(b, side, **h, 0) == 0).min_by_key(|h| h.distance(u.hex)) {
+                return Action::Move { unit: u.id, to };
+            }
+        }
+    }
+    if b.setup.level > 0 && !b.used {
+        for u in &units {
+            if b.setup.level == 2
+                && u.kind == super::units::Kind::Gabriel
+                && !u.moved
+                && let Some(g) = goal(b, u)
+                && let Some(&to) =
+                    b.map.keys().filter(|h| b.valid_skill(u.id, **h) && h.distance(g) + 3 < u.hex.distance(g)).min_by_key(|h| h.distance(g))
+            {
+                return Action::Skill { unit: u.id, to };
+            }
+            if let Some(d) = b
+                .units
+                .iter()
+                .filter(|d| d.alive() && b.valid_skill(u.id, d.hex))
+                .filter(|d| d.side != side || d.hp < d.kind.stats().hp)
+                .max_by_key(|d| d.kind.stats().atk)
+            {
+                return Action::Skill { unit: u.id, to: d.hex };
+            }
+        }
+    }
     // 1) en iyi saldırı
     let mut best: Option<(f32, u32, Hex, u32)> = None;
     for u in &units {
-        let range = u.kind.stats().range as i32;
         for at in positions(b, u) {
             for e in b.alive(side.other()) {
-                if at.distance(e.hex) > range {
+                if !b.in_range(u, at, e.hex) {
                     continue;
                 }
                 let s = attack_score(b, u, at, e);
@@ -149,6 +182,8 @@ pub fn play_turn(b: &mut Battle) {
             Action::Attack { unit, target } => {
                 assert!(b.attack(unit, target).is_some(), "YZ geçersiz saldırı seçti: {unit} → {target}");
             }
+            Action::Deploy { unit, to } => assert!(b.deploy(unit, to)),
+            Action::Skill { unit, to } => assert!(b.cast(unit, to)),
             Action::EndTurn => break,
         }
     }
@@ -214,7 +249,9 @@ mod probe {
         for seed in 0..60u64 {
             let mut b = Battle::new(Setup { front: Front::Council, size: ArmySize::Medium, seed: seed * 7919 + 3, ..Setup::default() });
             for _ in 0..200 {
-                if b.winner.is_some() { break; }
+                if b.winner.is_some() {
+                    break;
+                }
                 play_turn(&mut b);
                 defect += b.events.iter().filter(|e| matches!(e, Event::Defected { .. })).count();
                 b.events.clear();

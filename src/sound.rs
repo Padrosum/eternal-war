@@ -56,6 +56,8 @@ impl Sfx {
 /// Müzik katmanları: org hep, koro Kızıl Ay'da.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
+    Map,
+    End,
     Music,
     Moon,
 }
@@ -64,7 +66,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, shot: Res<crate::
     let muted = shot.active() || std::env::var("EW_MUTE").ok().as_deref() == Some("1");
     let load = |name: &str| assets.load::<AudioSource>(format!("sfx/{name}.wav"));
     if !muted {
-        for (layer, file) in [(Layer::Music, "music"), (Layer::Moon, "moon")] {
+        for (layer, file) in [(Layer::Map, "journey"), (Layer::End, "finale"), (Layer::Music, "music"), (Layer::Moon, "moon")] {
             commands.spawn((AudioPlayer::new(load(file)), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)), layer));
         }
     }
@@ -84,6 +86,9 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, shot: Res<crate::
 }
 
 pub fn play(
+    opts: Res<crate::options::Options>,
+    game: Res<crate::Game>,
+    screen: Res<crate::Screen>,
     mut commands: Commands,
     time: Res<Time>,
     mut sfx: ResMut<Sfx>,
@@ -92,14 +97,28 @@ pub fn play(
 ) {
     for (cue, volume, speed) in std::mem::take(&mut sfx.queue) {
         let handle = sfx.handle(cue);
-        commands.spawn((AudioPlayer::new(handle), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume)).with_speed(speed)));
+        commands.spawn((
+            AudioPlayer::new(handle),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume * opts.values[0] as f32 / 4.)).with_speed(speed),
+        ));
     }
     let k = (time.delta_secs() * 1.5).min(1.0);
     for (layer, mut sink) in &mut sinks {
-        let want = match layer {
-            Layer::Music => 0.3 * (1.0 - 0.5 * weather.moon),
-            Layer::Moon => 0.35 * weather.moon,
+        let map = *screen == crate::Screen::Campaign;
+        let end = if map {
+            game.campaign.as_ref().is_some_and(|c| c.ending().is_some())
+        } else {
+            *screen == crate::Screen::Battle && game.battle.winner.is_some()
         };
+        let want = opts.values[1] as f32 / 4.
+            * match layer {
+                Layer::End if end => 0.42,
+                Layer::Map if map && !end => 0.38,
+                _ if map || end => 0.,
+                Layer::Map | Layer::End => 0.,
+                Layer::Music => 0.3 * (1.0 - 0.5 * weather.moon),
+                Layer::Moon => 0.35 * weather.moon,
+            };
         let now = sink.volume().to_linear();
         if (want - now).abs() > 0.002 {
             sink.set_volume(Volume::Linear(now + (want - now) * k));

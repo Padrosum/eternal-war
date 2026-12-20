@@ -25,15 +25,8 @@ fn weights(front: Front, col: i32) -> [u32; 7] {
     }
 }
 
-const PICK: [Option<Terrain>; 7] = [
-    Some(Terrain::Cloud),
-    Some(Terrain::Marble),
-    Some(Terrain::Garden),
-    Some(Terrain::Pillars),
-    Some(Terrain::Blood),
-    Some(Terrain::Shadow),
-    None,
-];
+const PICK: [Option<Terrain>; 7] =
+    [Some(Terrain::Cloud), Some(Terrain::Marble), Some(Terrain::Garden), Some(Terrain::Pillars), Some(Terrain::Blood), Some(Terrain::Shadow), None];
 
 fn pick(rng: &mut Pcg32, w: [u32; 7]) -> Option<Terrain> {
     let total: u32 = w.iter().sum();
@@ -126,7 +119,7 @@ pub fn heroes(front: Front) -> &'static [Kind] {
     match front {
         Front::Council => &[Kind::Michael, Kind::Gabriel, Kind::Azazel, Kind::Semyaza],
         Front::Garden => &[Kind::Michael, Kind::Raphael, Kind::Semyaza],
-        Front::BloodLakes => &[Kind::Michael, Kind::Azrael, Kind::Azazel],
+        Front::BloodLakes => &[Kind::Michael, Kind::Uriel, Kind::Azrael, Kind::Azazel],
         Front::ShadowShore => &[Kind::Michael, Kind::Gabriel, Kind::Raphael, Kind::Azrael],
     }
 }
@@ -135,8 +128,9 @@ pub fn heroes(front: Front) -> &'static [Kind] {
 /// oynarken cepheleri dengeleyen değer (`cargo test --release denge -- --ignored`).
 pub fn rebel_extra(front: Front) -> usize {
     match front {
-        Front::Council => 4,
-        Front::Garden | Front::BloodLakes => 4,
+        Front::Council => 5,
+        Front::Garden => 4,
+        Front::BloodLakes => 6,
         Front::ShadowShore => 5,
     }
 }
@@ -168,8 +162,8 @@ pub fn regulars(size: ArmySize) -> usize {
 /// Bir efendinin yerini aldığı düz birlik sayısı (denge).
 pub const LORD_COST: usize = 2;
 
-const HEAVEN_LINE: [Kind; 4] = [Kind::Guard, Kind::Archer, Kind::Guard, Kind::Seraph];
-const REBEL_LINE: [Kind; 6] = [Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::RedDemon, Kind::EyeBeast, Kind::Imp];
+const HEAVEN_LINE: [Kind; 4] = [Kind::Guard, Kind::Archer, Kind::Sentinel, Kind::Seraph];
+const REBEL_LINE: [Kind; 6] = [Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::Fallen, Kind::EyeBeast, Kind::Imp];
 
 pub fn deploy(b: &mut Battle) {
     let n = regulars(b.setup.size);
@@ -203,7 +197,7 @@ pub fn deploy(b: &mut Battle) {
         // mecliste taht Göksel Ordu'nun elinde başlar: bir muhafız tahtın başında
         if side == Side::Heaven
             && let Some(t) = b.throne()
-            && let Some(i) = army.iter().position(|k| *k == Kind::Guard)
+            && let Some(i) = army.iter().position(|k| *k == Kind::Sentinel)
         {
             b.add_unit(army.remove(i), side, t);
         }

@@ -18,17 +18,20 @@ pub struct Character {
 
 /// Karakter listesinin bölümleri: başlık ve sırayla karakterler.
 pub const GROUPS: [(&str, &[Kind]); 4] = [
-    ("GÖKSEL ORDU", &[Kind::Michael, Kind::Gabriel, Kind::Raphael, Kind::Azrael, Kind::Guard, Kind::Archer, Kind::Seraph]),
-    ("ŞÜPHEYE DÜŞENLER", &[Kind::Azazel, Kind::Semyaza]),
-    ("İSYAN", &[Kind::Lucifer, Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::EyeBeast]),
     (
-        "CEHENNEM EFENDİLERİ",
-        &[Kind::Satan, Kind::Mammon, Kind::Belphegor, Kind::Baal, Kind::Beelzebub, Kind::Asmodeus, Kind::Astaroth],
+        "GÖKSEL ORDU",
+        &[Kind::Michael, Kind::Gabriel, Kind::Raphael, Kind::Azrael, Kind::Uriel, Kind::Sentinel, Kind::Guard, Kind::Archer, Kind::Seraph],
     ),
+    ("ŞÜPHEYE DÜŞENLER", &[Kind::Azazel, Kind::Semyaza]),
+    ("İSYAN", &[Kind::Lucifer, Kind::Fallen, Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::EyeBeast]),
+    ("CEHENNEM EFENDİLERİ", &[Kind::Satan, Kind::Mammon, Kind::Belphegor, Kind::Baal, Kind::Beelzebub, Kind::Asmodeus, Kind::Astaroth]),
 ];
 
 pub fn character(k: Kind) -> Character {
     let (title, story, war) = match k {
+        Kind::Uriel => ("Ateş Kılıcı", "Kan Gölleri cephesinin komutanı.", "Ateş kılıcı bitişik düşmanların her birine iki yara açar."),
+        Kind::Sentinel => ("Taht Muhafızı", "Meclis tahtının nöbetçisi.", "Kalkanıyla yakındaki bir dostu korur."),
+        Kind::Fallen => ("Düşmüş Melek", "İsyan saflarına katılan bir er.", "Yakın dövüşte hızlı ve güçlüdür."),
         Kind::Michael => (
             "Göklerin Oğlu, Göklerin Prensi",
             "Göksel Meclis'teki bir toplantıda sıkılıp aşağıya, bahçede çalışan Adem ile Havva'ya baktı. İnsanları Janlon'un oğulları olarak görüyordu; Lucifer onlara \"topraktan olup yıldızlara ulaşmak isteyen hayvanlar\" deyince öfkelendi. Lucifer bahçeye bir yıkım gönderilmesini önerince kılıcını çekip onun boğazına yapıştı, sonra geri çekildi.\n\nAdem ile Havva yasak olanı yediğinde öfkeyle yanlarına indi. Ama onları gün batımını izlerken görünce kalbi acıyla titredi ve \"İnsan tek bir beden olacaktır!\" dedi. Adem Havva'yı arkasına alınca ona \"Korkma!\" dedi; o günden sonra melekler insanlarla karşılaşınca böyle selamlaştı.\n\nCebrail, Raphael ve Azrail ile Göksel Ordu'yu Lucifer'e karşı yürüttü. Savaştan sonra Adem ile Havva'nın iki küçüğünü, onlar belli bir yaşa gelene kadar tek başına ve gizlice korudu; böylece koruyucu ve asker olarak anıldı.",

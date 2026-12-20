@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use bevy::image::{ImageLoaderSettings, ImageSampler};
 use bevy::prelude::*;
 use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
-use bevy::ui::widget::NodeImageMode;
 use bevy::ui::RelativeCursorPosition;
+use bevy::ui::widget::NodeImageMode;
 use bevy::window::PrimaryWindow;
 
-use crate::board::{canvas_to_window, side_text, MainCamera, HEAVEN_GOLD};
+use crate::board::{HEAVEN_GOLD, MainCamera, canvas_to_window, side_text};
 use crate::dice::DiceShow;
 use crate::lang;
 use crate::ps2::Canvas;
@@ -79,14 +79,7 @@ pub fn sliced(image: &Handle<Image>, border: f32) -> ImageNode {
 /// konsa Bevy kutuyu resmin boyunda ölçer, dolgu ve içerik yok sayılır.
 pub fn bg(image: &Handle<Image>, border: f32) -> impl Bundle {
     (
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            right: Val::Px(0.0),
-            top: Val::Px(0.0),
-            bottom: Val::Px(0.0),
-            ..default()
-        },
+        Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), ..default() },
         sliced(image, border),
     )
 }
@@ -102,7 +95,10 @@ pub fn keycap(art: &Art, fonts: &Fonts, label: &str) -> impl Bundle {
             align_items: AlignItems::Center,
             ..default()
         },
-        children![bg(&art.keycap, 6.0), (Text::new(label.to_string()), font(&fonts.bold, 13.0), TextColor(INK))],
+        children![
+            bg(&art.keycap, 6.0),
+            (Text::new(label.to_string()), crate::options::Hint(label.to_string()), font(&fonts.bold, 13.0), TextColor(INK))
+        ],
     )
 }
 
@@ -112,19 +108,18 @@ pub fn row(gap: f32) -> Node {
 
 /// Tuş ipuçları: her satırda [tuş] fiil çiftleri, sağa yaslı.
 pub fn hint_rows(p: &mut ChildSpawnerCommands, art: &Art, f: &Fonts, lines: &[&[(&str, &str)]], align: AlignItems) {
-    p.spawn(Node { flex_direction: FlexDirection::Column, align_items: align, row_gap: Val::Px(6.0), ..default() })
-        .with_children(|col| {
-            for line in lines {
-                col.spawn(row(12.0)).with_children(|r| {
-                    for (key, verb) in line.iter() {
-                        r.spawn(row(6.0)).with_children(|k| {
-                            k.spawn(keycap(art, f, key));
-                            k.spawn((Text::new(*verb), font(&f.regular, 15.0), TextColor(BONE), shadow()));
-                        });
-                    }
-                });
-            }
-        });
+    p.spawn(Node { flex_direction: FlexDirection::Column, align_items: align, row_gap: Val::Px(6.0), ..default() }).with_children(|col| {
+        for line in lines {
+            col.spawn(row(12.0)).with_children(|r| {
+                for (key, verb) in line.iter() {
+                    r.spawn(row(6.0)).with_children(|k| {
+                        k.spawn(keycap(art, f, key));
+                        k.spawn((Text::new(*verb), crate::options::Hint(verb.to_string()), font(&f.regular, 15.0), TextColor(BONE), shadow()));
+                    });
+                }
+            });
+        }
+    });
 }
 
 #[derive(Component)]
@@ -176,10 +171,7 @@ pub struct LabelReady;
 
 pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let img = |path: &str| -> Handle<Image> {
-        assets
-            .load_builder()
-            .with_settings(|s: &mut ImageLoaderSettings| s.sampler = ImageSampler::nearest())
-            .load(format!("ui/{path}.png"))
+        assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.sampler = ImageSampler::nearest()).load(format!("ui/{path}.png"))
     };
     let fonts = Fonts {
         display: assets.load("fonts/NotoSerifDisplay-Black.ttf"),
@@ -269,25 +261,34 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     });
             });
             // günlük ve turu bitir
-            root.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), align_items: AlignItems::End, ..abs(None, Some(16.0), None, Some(16.0)) })
-                .with_children(|p| {
-                    p.spawn((plank(row(10.0)), RelativeCursorPosition::default(), EndTurnButton)).with_children(|b| {
-                        b.spawn(bg(&art.card, 14.0));
-                        b.spawn(keycap(&art, f, "Boşluk"));
-                        b.spawn((Text::new("TURU BİTİR"), font(&f.bold, 18.0), TextColor(BONE), EndTurnText));
-                    });
-                    p.spawn(plank(Node { width: Val::Px(420.0), ..default() })).with_children(|b| {
-                        b.spawn(bg(&art.plank, 14.0));
-                        b.spawn((Text::new(""), font(&f.regular, 14.0), TextColor(BONE), LogText));
-                    });
+            root.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(8.0),
+                align_items: AlignItems::End,
+                ..abs(None, Some(16.0), None, Some(16.0))
+            })
+            .with_children(|p| {
+                p.spawn((plank(row(10.0)), RelativeCursorPosition::default(), EndTurnButton)).with_children(|b| {
+                    b.spawn(bg(&art.card, 14.0));
+                    b.spawn(keycap(&art, f, "Boşluk"));
+                    b.spawn((Text::new("TURU BİTİR"), font(&f.bold, 18.0), TextColor(BONE), EndTurnText));
                 });
+                p.spawn(plank(Node { width: Val::Px(420.0), ..default() })).with_children(|b| {
+                    b.spawn(bg(&art.plank, 14.0));
+                    b.spawn((Text::new(""), font(&f.regular, 14.0), TextColor(BONE), LogText));
+                });
+            });
             // zar dökümü: iki levha zarların üstünde, karar ortada
             for r in 0..2u8 {
-                root.spawn((Node { padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)), ..abs(Some(0.0), None, Some(0.0), None) }, Visibility::Hidden, DiceLabel(r)))
-                    .with_children(|p| {
-                        p.spawn(bg(&art.card, 14.0));
-                        p.spawn((Text::new(""), font(&f.bold, 16.0), TextColor(BONE), DiceLabelText(r)));
-                    });
+                root.spawn((
+                    Node { padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)), ..abs(Some(0.0), None, Some(0.0), None) },
+                    Visibility::Hidden,
+                    DiceLabel(r),
+                ))
+                .with_children(|p| {
+                    p.spawn(bg(&art.card, 14.0));
+                    p.spawn((Text::new(""), font(&f.bold, 16.0), TextColor(BONE), DiceLabelText(r)));
+                });
             }
             root.spawn((
                 Text::new(""),
@@ -336,11 +337,11 @@ pub fn show(v: &mut Visibility, on: bool) {
 }
 
 fn roll_line(r: &Roll, title: &str, verb: &str) -> String {
-    let mods = if r.mods.is_empty() {
-        String::new()
-    } else {
-        format!("\n{}", r.mods.iter().map(|m| lang::modifier(*m)).collect::<Vec<_>>().join(" · "))
-    };
+    let mods =
+        if r.mods.is_empty() { String::new() } else { format!("\n{}", r.mods.iter().map(|m| lang::modifier(*m)).collect::<Vec<_>>().join(" · ")) };
+    if lang::en() {
+        return format!("{title} · {} dice, {}+ » {} {verb}{mods}", r.dice.len(), r.need, r.successes());
+    }
     format!("{title}: {} zar, {}+ » {} {verb}{mods}", r.dice.len(), r.need, r.successes())
 }
 
@@ -355,6 +356,7 @@ type TextQ<'w, 's, T> = Query<'w, 's, (&'static mut Text, &'static mut TextColor
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update(
+    opts: Res<crate::options::Options>,
     game: Res<Game>,
     screen: Res<Screen>,
     art: Res<Art>,
@@ -381,14 +383,18 @@ pub fn update(
         return;
     }
     let b = &game.battle;
-    put(&mut texts.p0(), format!("TUR {}/{}", b.round, b.setup.max_rounds), BONE);
+    put(&mut texts.p0(), localized!("TUR {}/{}", "ROUND {}/{}", b.round, b.setup.max_rounds), BONE);
     let you = game.human_turn();
-    let side_line = format!("{}{}", lang::side(b.active), if you { " · senin sıran" } else { "" });
+    let side_line = format!("{}{}", lang::side(b.active), if you { lang::tr(" · senin sıran", " · your turn") } else { "" });
     put(&mut texts.p1(), side_line, side_text(b.active));
-    let throne = if b.throne().is_some() { format!(" · İsyan tahtta {}/3", b.hold[Side::Rebel.index()]) } else { String::new() };
+    let throne = if b.throne().is_some() {
+        localized!(" · İsyan tahtta {}/3", " · Rebels on throne {}/3", b.hold[Side::Rebel.index()])
+    } else {
+        String::new()
+    };
     let region = game.campaign.as_ref().and_then(|c| c.pending.map(|p| format!("{} · ", c.map.regions[p].name))).unwrap_or_default();
     put(&mut texts.p2(), format!("{region}{}{throne}", lang::front(b.setup.front)), DIM);
-    put(&mut texts.p3(), if b.blood_moon { "KIZIL AY".into() } else { String::new() }, BLOOD);
+    put(&mut texts.p3(), if b.blood_moon { lang::tr("KIZIL AY", "BLOOD MOON").into() } else { String::new() }, BLOOD);
 
     // fiş: seçili birlik, yoksa imlecin altındaki birlik ya da karo
     let focus = game.selected.and_then(|s| b.unit(s)).or_else(|| game.hover.and_then(|h| b.unit_at(h)));
@@ -405,6 +411,9 @@ pub fn update(
             b.move_points(u),
             if s.range > 1 { format!(" · Menzil {}", s.range) } else { String::new() }
         );
+        if crate::sim::battle::Carry::has(b.setup.veterans, u.kind) {
+            body.push_str("\nGazi · +1 saldırı");
+        }
         if let Some(a) = lang::ability(s.ability) {
             body.push_str(&format!("\n{a}"));
         }
@@ -415,12 +424,57 @@ pub fn update(
             body.push_str(&format!("\nZemin: {} ({})", lang::terrain(*t), lang::terrain_rule(*t)));
         }
         if u.side == b.active {
-            body.push_str(if u.attacked { "\nBu tur işi bitti." } else if u.moved { "\nYürüdü; saldırabilir." } else { "\nHazır." });
+            body.push_str(if u.attacked {
+                "\nBu tur işi bitti."
+            } else if u.moved {
+                "\nYürüdü; saldırabilir."
+            } else {
+                "\nHazır."
+            });
+        }
+        if b.deploying() && game.selected == Some(u.id) {
+            body.push_str("\nShift+tık · konuşlan");
+        }
+        if game.selected == Some(u.id) && !u.attacked {
+            if let Some(d) = game.hover.and_then(|h| b.unit_at(h)).filter(|d| b.can_attack(u.id, d.id)) {
+                body.push_str(&format!("\nOrtalama {:.1} yara", b.expected_damage(u, d, u.hex)).replace('.', ","));
+            }
+            if !b.used
+                && let Some(label) = crate::sim::battle::Battle::skill(u.kind)
+            {
+                let ok = game.hover.is_some_and(|h| b.valid_skill(u.id, h));
+                body.push_str(&format!("\n{} · {label} {}", format!("{:?}", opts.skill()).replace("Key", ""), if ok { "✓" } else { "" }));
+            }
+        }
+        if lang::en() {
+            body = format!("HP {}/{} · ATK {} · DEF {} · Move {} · Range {}", u.hp, s.hp, s.atk, s.def, b.move_points(u), s.range);
+            if let Some(passive) = lang::ability(s.ability) {
+                body.push_str(&format!("\n{passive}"));
+            }
+            if u.doubt > 0 {
+                body.push_str(&format!("\nDoubt {}/4", u.doubt));
+            }
+            if let Some(t) = b.map.get(&u.hex) {
+                body.push_str(&format!("\n{} · {}", lang::terrain(*t), lang::terrain_rule(*t)));
+            }
+            if game.selected == Some(u.id) {
+                if b.deploying() {
+                    body.push_str("\nShift + click to deploy");
+                }
+                if !b.used
+                    && let Some(skill) = lang::skill(u.kind)
+                {
+                    body.push_str(&format!("\n{:?} · {skill}", opts.skill()));
+                }
+                if let Some(d) = game.hover.and_then(|h| b.unit_at(h)).filter(|d| b.can_attack(u.id, d.id)) {
+                    body.push_str(&format!("\nExpected wounds {:.1}", b.expected_damage(u, d, u.hex)));
+                }
+            }
         }
         let sub = format!("{} · {}", lang::side(u.side), lang::epithet(u.kind));
         (lang::kind(u.kind).to_string(), ink_of(u.side), sub, body, Some(u.kind))
     } else if let Some(t) = game.hover.and_then(|h| b.map.get(&h)) {
-        (lang::terrain(*t).to_string(), INK, "Zemin".to_string(), lang::terrain_rule(*t).to_string(), None)
+        (lang::terrain(*t).to_string(), INK, lang::tr("Zemin", "Terrain").to_string(), lang::terrain_rule(*t).to_string(), None)
     } else {
         (String::new(), INK, String::new(), String::new(), None)
     };
@@ -447,8 +501,28 @@ pub fn update(
         show(&mut v, you);
     }
     let log = game.log.iter().rev().take(7).rev().cloned().collect::<Vec<_>>().join("\n");
+    let log = match game.lesson {
+        Some(i) if i < 4 => {
+            let steps = if lang::en() {
+                [
+                    "Select an angel with Tab. Click a lit tile to move.",
+                    "Hover over a red target. Click to attack. A 4+ hits. Each 5+ defence cancels one hit.",
+                    "Azazel and Semyaza defect at 4 doubt. Keep Michael beside them.",
+                    "End your turn with Enter. Protect Michael and the throne.",
+                ]
+            } else {
+                [
+                    "Tab ile bir melek seç. Aydınlık karoya tıklayarak yürü.",
+                    "Kırmızı hedefin üstüne gel ve tıkla. Saldırıda 4+ isabet eder. Savunmada her 5+ bir isabeti siler.",
+                    "Azazel ve Semyaza 4 şüphede isyana geçer. Michael yanlarında durunca şüphe azalır.",
+                    "Enter ile turu bitir. Michael’ı ve tahtı koru.",
+                ]
+            };
+            format!("{}/4 · H →\n{}", i + 1, steps[i])
+        }
+        _ => log,
+    };
     put(&mut texts.p7(), log, BONE);
-
 }
 
 /// Zar kararı ve turu bitir düğmesinin üstüne gelme rengi; ayrı sistem, çünkü
@@ -459,7 +533,7 @@ pub fn verdict(
     dice: Res<DiceShow>,
     mut verdict_q: TextQ<DiceVerdict>,
     end_btn: Query<&RelativeCursorPosition, With<EndTurnButton>>,
-    mut end_text: Query<&mut TextColor, (With<EndTurnText>, Without<DiceVerdict>)>,
+    mut end_text: Query<(&mut Text, &mut TextColor), (With<EndTurnText>, Without<DiceVerdict>)>,
 ) {
     if *screen != Screen::Battle {
         return;
@@ -468,13 +542,13 @@ pub fn verdict(
     // zar kararı
     let verdict = match dice.exchange() {
         Some((ex, _, _)) if dice.settled() => {
-            let counter = if dice.stage == 1 { "KARŞILIK · " } else { "" };
+            let counter = if dice.stage == 1 { lang::tr("KARŞILIK · ", "COUNTER · ") } else { "" };
             if ex.killed {
-                (format!("{counter}{} HASAR · DÜŞTÜ", ex.damage), BLOOD)
+                (localized!("{counter}{} HASAR · DÜŞTÜ", "{counter}{} DAMAGE · FELL", ex.damage), BLOOD)
             } else if ex.damage > 0 {
-                (format!("{counter}{} HASAR", ex.damage), BONE)
+                (localized!("{counter}{} HASAR", "{counter}{} DAMAGE", ex.damage), BONE)
             } else {
-                (format!("{counter}ENGELLENDİ"), HEAVEN_GOLD)
+                (localized!("{counter}ENGELLENDİ", "{counter}BLOCKED"), HEAVEN_GOLD)
             }
         }
         _ => (String::new(), BONE),
@@ -482,21 +556,16 @@ pub fn verdict(
     put(&mut verdict_q, verdict.0, verdict.1);
     let hovered = end_btn.iter().any(|c| c.cursor_over());
     let c = if hovered { HEAVEN_GOLD } else { BONE };
-    for mut t in &mut end_text {
+    for (mut label, mut t) in &mut end_text {
+        label.0 = if lang::en() { "END TURN" } else { "TURU BİTİR" }.into();
         if t.0 != c {
             t.0 = c;
         }
     }
 }
 
-
 /// Büyük duyuru (tur başı, Kızıl Ay, ihanet, zafer).
-pub fn banner(
-    game: Res<Game>,
-    screen: Res<Screen>,
-    banner: Res<Banner>,
-    mut banner_q: ParamSet<(TextQ<BannerText>, TextQ<BannerSub>)>,
-) {
+pub fn banner(game: Res<Game>, screen: Res<Screen>, banner: Res<Banner>, mut banner_q: ParamSet<(TextQ<BannerText>, TextQ<BannerSub>)>) {
     if *screen != Screen::Battle {
         return;
     }
@@ -509,7 +578,7 @@ pub fn banner(
         }
         c.0 = bc.with_alpha(fade);
     }
-    let next = if game.campaign.is_some() { "Enter: sefer" } else { "Enter: menü" };
+    let next = if game.campaign.is_some() { lang::tr("Enter: sefer", "Enter · campaign") } else { lang::tr("Enter: menü", "Enter · menu") };
     let sub = if b.winner.is_some() { format!("{bs}\n{next}") } else { bs };
     for (mut t, mut c) in banner_q.p1().iter_mut() {
         if t.0 != sub {
@@ -535,7 +604,12 @@ pub fn labels(
     layer: Query<Entity, With<LabelLayer>>,
     mut labels: Query<(Entity, &UnitLabel, &mut Node, &mut Visibility, &mut ZIndex, &Children), Without<DiceLabel>>,
     chips: Query<&Children, (Without<UnitLabel>, Without<DiceLabel>)>,
-    mut parts: ParamSet<(TextQ<LabelName>, TextQ<LabelHp>, Query<&mut Node, (With<LabelReady>, Without<UnitLabel>, Without<DiceLabel>)>, Query<(&DiceLabelText, &mut Text, &mut TextColor)>)>,
+    mut parts: ParamSet<(
+        TextQ<LabelName>,
+        TextQ<LabelHp>,
+        Query<&mut Node, (With<LabelReady>, Without<UnitLabel>, Without<DiceLabel>)>,
+        Query<(&DiceLabelText, &mut Text, &mut TextColor)>,
+    )>,
     mut dice_labels: Query<(&DiceLabel, &mut Node, &mut Visibility), (Without<UnitLabel>, Without<LabelReady>)>,
 ) {
     let (Ok(window), Ok((camera, cam_gt, cam_t)), Ok(layer)) = (window.single(), cam.single(), layer.single()) else { return };
@@ -552,9 +626,25 @@ pub fn labels(
                 .spawn(Node { padding: UiRect::new(Val::Px(7.0), Val::Px(8.0), Val::Px(2.0), Val::Px(3.0)), ..row(5.0) })
                 .with_children(|c| {
                     c.spawn(bg(&art.chip, 6.0));
-                    c.spawn((Node { width: Val::Px(9.0), height: Val::Px(9.0), display: Display::None, ..default() }, ImageNode::new(art.ember.clone()), LabelReady));
-                    c.spawn((Text::new(""), font(&fonts.bold, 12.0), TextColor(BONE), TextLayout { linebreak: LineBreak::NoWrap, ..default() }, LabelName));
-                    c.spawn((Text::new(""), font(&fonts.bold, 13.0), TextColor(BONE), TextLayout { linebreak: LineBreak::NoWrap, ..default() }, LabelHp));
+                    c.spawn((
+                        Node { width: Val::Px(9.0), height: Val::Px(9.0), display: Display::None, ..default() },
+                        ImageNode::new(art.ember.clone()),
+                        LabelReady,
+                    ));
+                    c.spawn((
+                        Text::new(""),
+                        font(&fonts.bold, 12.0),
+                        TextColor(BONE),
+                        TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                        LabelName,
+                    ));
+                    c.spawn((
+                        Text::new(""),
+                        font(&fonts.bold, 13.0),
+                        TextColor(BONE),
+                        TextLayout { linebreak: LineBreak::NoWrap, ..default() },
+                        LabelHp,
+                    ));
                 })
                 .id();
             let label = commands
@@ -622,11 +712,11 @@ pub fn labels(
     // zar levhaları tepsinin üstünde
     let content = |r: u8| {
         dice.exchange().map(|(ex, a, df)| {
-            let strike = if dice.stage == 1 { "KARŞILIK" } else { "SALDIRI" };
+            let strike = if dice.stage == 1 { lang::tr("KARŞILIK", "COUNTER") } else { lang::tr("SALDIRI", "ATTACK") };
             if r == 0 {
-                (roll_line(&ex.attack, &format!("{strike} · {}", lang::side(a)), "isabet"), side_text(a))
+                (roll_line(&ex.attack, &format!("{strike} · {}", lang::side(a)), lang::tr("isabet", "hits")), side_text(a))
             } else {
-                (roll_line(&ex.defense, &format!("SAVUNMA · {}", lang::side(df)), "engel"), side_text(df))
+                (roll_line(&ex.defense, &localized!("SAVUNMA · {}", "DEFENCE · {}", lang::side(df)), lang::tr("engel", "blocks")), side_text(df))
             }
         })
     };
