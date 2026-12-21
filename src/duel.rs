@@ -15,7 +15,7 @@ use std::{
     },
     time::Duration,
 };
-const VERSION: &str = "EW2a";
+const VERSION: &str = "EW3";
 const WAIT: Duration = Duration::from_secs(2);
 fn wire(setup: Setup, actions: Vec<Action>) -> String {
     SaveData {
@@ -72,6 +72,9 @@ fn serve_one(host: &mut Host, mut stream: TcpStream) -> std::io::Result<()> {
     Ok(())
 }
 pub fn serve(addr: String, setup: Setup) -> std::io::Result<()> {
+    if setup.mission == crate::sim::orders::Mission::Oracle {
+        return Err(std::io::Error::other("Tanrının Gözü yalnızca yerel izleme içindir."));
+    }
     let codes = ["EW_GOLD", "EW_RED", "EW_VIEW"].map(|k| std::env::var(k).unwrap_or_default());
     if codes
         .iter()
@@ -189,7 +192,8 @@ mod tests {
         }
         assert_eq!(h.log.len(), 1);
         assert!(h.reply("EW1 gold 0\n").is_none());
-        assert!(h.reply("EW2a bad 0\n").is_none());
+        assert!(h.reply("EW2a gold 0\n").is_none());
+        assert!(h.reply("EW3 bad 0\n").is_none());
     }
     #[test]
     fn reconnect_and_watch() {

@@ -345,6 +345,10 @@ pub struct Clash {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Campaign {
+    pub treasury: [u8; 2],
+    /// Başkentler: tapınak, kışla ve sur bitleri.
+    pub buildings: [u8; 2],
+    pub truce: bool,
     pub lost: u8,
     pub veterans: u32,
     pub choice: bool,
@@ -366,6 +370,9 @@ pub struct Campaign {
 impl Campaign {
     pub fn new(seed: u64) -> Campaign {
         let mut c = Campaign {
+            treasury: [3; 2],
+            buildings: [0; 2],
+            truce: false,
             lost: 0,
             veterans: 0,
             choice: false,
@@ -430,6 +437,12 @@ impl Campaign {
         ((self.seed % 3 + p as u64) % 3) as u8
     }
     pub fn event(&self) -> usize {
+        if self.results.last().is_some_and(|r| r.winner == r.attacker) && self.lost != 0 {
+            return 3;
+        }
+        if self.results.len() % 4 == 3 {
+            return 4;
+        }
         (self.seed as usize % 3 + self.results.len()) % 3
     }
     /// Her galibiyet 1 XP verir. Bir kahramanı düşüren tür rövanş hedefi olur.
@@ -449,14 +462,27 @@ impl Campaign {
         (renown, rivals)
     }
 
+    pub fn build(&mut self, side: Side, building: u8) -> bool {
+        let i = side.index();
+        if !matches!(building, 1 | 2 | 4) || self.buildings[i] & building != 0 || self.treasury[i] < 3 || self.ending().is_some() {
+            return false;
+        }
+        self.treasury[i] -= 3;
+        self.buildings[i] |= building;
+        true
+    }
     pub fn setup(&self, base: Setup) -> Option<Setup> {
         if self.ending().is_some() {
             return None;
         }
         let p = self.pending?;
         let r = self.map.regions.get(p)?;
-        let seed = self.seed.wrapping_mul(31).wrapping_add(self.results.len() as u64 * 7919 + p as u64 * 13) % 100_000;
-        let region = match self.feature(p) {
+        let seed = self
+            .seed
+            .wrapping_mul(31)
+            .wrapping_add(self.results.len() as u64 * 7919 + p as u64 * 13)
+            % 100_000;
+        let mut region = match self.feature(p) {
             0 => 1,
             1 => 2 + r.owner.index() as u8,
             _ => 4,
@@ -467,13 +493,54 @@ impl Campaign {
             match self.event() {
                 0 => carry.extra[self.turn.index()] = carry.extra[self.turn.index()].saturating_add(1),
                 1 => carry.wounds.fill(0),
-                _ => moon = true,
+                2 => moon = true,
+                3 => carry.extra[r.owner.index()] = carry.extra[r.owner.index()].saturating_add(2),
+                _ => carry.extra = carry.extra.map(|n| n.saturating_add(1)),
             }
         } else if self.event() == 2 {
             moon = false
         }
+        for side in [Side::Heaven, Side::Rebel] {
+            let i = side.index();
+            let city = self.buildings[i];
+            if city & 1 != 0 {
+                for k in Kind::ALL {
+                    let owner = if Carry::has(carry.fallen, k) {
+                        Side::Rebel
+                    } else {
+                        k.native_side()
+                    };
+                    if owner == side {
+                        carry.wounds[k.index()] = carry.wounds[k.index()].saturating_sub(1);
+                    }
+                }
+            }
+            if city & 2 != 0 {
+                carry.extra[i] = carry.extra[i].saturating_add(1);
+            }
+            if city & 4 != 0 && r.owner == side && self.map.capital(side) == p {
+                region = 2 + i as u8;
+            }
+        }
+        if self.truce {
+            carry.extra = [0; 2];
+            carry.wounds.fill(0);
+            moon = false;
+        }
         let (renown, rivals) = self.council();
-        Some(Setup { renown, rivals, region, veterans: self.veterans, blood_moon: moon, front: r.front, seed, carry, lords: self.lords(p), ..base })
+        Some(Setup {
+            morale: true,
+            renown,
+            rivals,
+            region,
+            veterans: self.veterans,
+            blood_moon: moon,
+            front: r.front,
+            seed,
+            carry,
+            lords: self.lords(p),
+            ..base
+        })
     }
 
     /// Bölgedeki savaşın efendileri: bölgenin efendisi ve komşu bir İsyan
@@ -580,6 +647,11 @@ impl Campaign {
                 }
             }
         }
+        for side in [Side::Heaven, Side::Rebel] {
+            let i = side.index();
+            self.treasury[i] = self.treasury[i].saturating_add(1 + u8::from(winner == side) + u8::from(self.map.owned(side) >= 5));
+        }
+        self.truce = false;
         self.carry = carry;
         self.notes = notes;
         self.results.push(Clash { region, attacker, winner, reason });
@@ -611,6 +683,22 @@ mod tests {
         b
     }
 
+    #[test]
+    fn capital_spending_and_truce() {
+        let mut c = Campaign::new(13);
+        let s = Setup::default();
+        let before = c.setup(s).unwrap();
+        assert!(c.build(Side::Heaven, 2));
+        assert!(!c.build(Side::Heaven, 1));
+        assert_eq!(c.setup(s).unwrap().carry.extra[0], before.carry.extra[0] + 1);
+        c.carry.wounds[0] = 3;
+        c.truce = true;
+        let deal = c.setup(s).unwrap();
+        assert!(!deal.blood_moon);
+        assert_eq!(deal.carry.extra, [0, 0]);
+        assert_eq!(deal.carry.wounds[0], 0);
+        assert_eq!(c.carry.wounds[0], 3);
+    }
     #[test]
     fn maps_differ_per_seed_and_are_connected() {
         let mut shapes = std::collections::BTreeSet::new();

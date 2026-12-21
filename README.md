@@ -53,11 +53,13 @@ saldırı zarı atar.
 
 ![Tufan bölümünde insan birlikleri ve Nephilimler surlu şehirlerin arasındaki tepe için savaşıyor](docs/tufan.png)
 
-### Dokuz yeni tek savaş seçeneği
+### Üçüncü Çağ ve tek savaş seçenekleri
+
+Geliştirme sürümünde **3** ile Aram ve Uruk'un hikâyesine gir. Tufan'ı bitirerek de devam edebilirsin. Önceki savaşın kazananı sonraki görevi belirler. [Yeni kurallar ve özel çevrim içi odalar](docs/ucuncu-cag.md).
 
 **Tek savaş** ile hazırlığa gir. Aynı ekranda iki oyuncu için **Düello** seç. **M** ile görevi değiştir, **Savaş başlat** satırında **Enter**'a bas. **Esc** ana menüye döner. Ayarlarda sol ve sağ tık değerleri ileri ve geri değiştirir.
-Sadakat, Son Direniş, Suikast, Refakat, Mühürler, Tahliye, Geçit, Tufan
-ve Sonsuz Dalga arasından seçim yapabilirsin. Özel görevlerde taht ve
+Sadakat, Son Direniş, Suikast, Refakat, Mühürler, Tahliye, Geçit, Tufan,
+Sonsuz Dalga, Kuşatma, Taç ve Tanrının Gözü arasından seçim yapabilirsin. Özel görevlerde taht ve
 komutanın düşmesiyle ilgili klasik zafer kuralları devre dışı kalır.
 
 - **Sadakat** görevinde Azazel'i altı tur boyunca hayatta ve kendi safında tut.
@@ -80,7 +82,7 @@ komutanın düşmesiyle ilgili klasik zafer kuralları devre dışı kalır.
 | Nerede | Tuş | İşlev |
 | --- | --- | --- |
 | Ana menü | **J** | Ordu alışverişini aç veya kapat. **1–8** ile birlik al, **Sol Shift + 1–8** ile çıkar. |
-| Ana menü | **I** | İmlecin altındaki karonun zeminini değiştir. |
+| Ana menü | **I** | 3B editörü aç veya kapat. Sol tık zemini değiştirir, sağ tık sıfırlar. |
 | Ana menü | **O** | Savaş sisini aç veya kapat. |
 | Ana menü | **F6** / **F7** | Paylaşılabilir savaş kurulumunu `.battle` dosyasına yaz veya dosyadan yükle. |
 | Ana menü | **Y** | Haftanın ortak harita, tohum ve görev ayarlarını seç. |
@@ -168,7 +170,7 @@ ilk kullanımda yeni dosyaya kopyalar. Özgün `kayit-v4-N.txt` dosyası korunur
 **P** ile izlediğin tekrarlar kayıt yuvasını değiştirmez.
 
 Oyun her tur sonunda, menüye dönerken ve her cephe bitince kendini kaydeder;
-menüde **Kaldığın yerden sürdür** kaldığın yere döner. Kayıt, savaşın kurulumu
+menüde **Devam et** kaldığın yere döner. Kayıt, savaşın kurulumu
 ve oynanan hamlelerdir: kurallar deterministik olduğundan aynı zarlarla aynı
 savaş yeniden kurulur. Dosya `~/.local/share/eternal-war/kayit-v5-N.txt`
 (Windows'ta `%APPDATA%\eternal-war\kayit-v5-N.txt`); N seçilen yuvanın numarasıdır. Eski kayit.txt korunur ve v0.1 ile açılır. Yeni oyun seçili yuvadaki kaydın

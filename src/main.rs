@@ -216,6 +216,10 @@ fn main() {
             .unwrap_or(7)
     };
     let mut setup = Setup { seed, ..Setup::default() };
+    if shot_mode && let Some(n @ 4..=6) = env::<u8>("EW_SHOT_CHAPTER") {
+        setup.chapter = n;
+        setup.mission = sim::orders::Mission::Crown;
+    }
     if let Some(f) = env::<usize>("EW_FRONT") {
         setup.front = sim::battle::Front::ALL[f.min(3)];
     }
@@ -225,13 +229,14 @@ fn main() {
     if let Ok(addr) = std::env::var("EW_LISTEN") {
         if let Err(e) = duel::serve(addr, setup) {
             eprintln!("{e}");
+            std::process::exit(1);
         }
         return;
     }
     store::init();
     let shot_screen = std::env::var("EW_SHOT_SCREEN").ok();
     let mut screen = match (shot_mode, shot_screen.as_deref()) {
-        (true, Some("menu" | "setup")) | (false, _) => Screen::Menu,
+        (true, Some("menu" | "setup" | "editor")) | (false, _) => Screen::Menu,
         (true, Some("sefer")) => Screen::Campaign,
         (true, Some("kitap")) => Screen::Lore,
         _ => Screen::Battle,
@@ -240,7 +245,7 @@ fn main() {
     if let Ok(addr) = std::env::var("EW_CONNECT") {
         let Some((client, initial)) = duel::Client::join(&addr, std::env::var("EW_INVITE").unwrap_or_default()) else {
             eprintln!("Bağlantı veya davet kodu geçersiz.");
-            return;
+            std::process::exit(1);
         };
         setup = initial;
         game.reset(setup, client.seat.map_or(Mode::Watch, Mode::Play));
@@ -340,6 +345,7 @@ fn main() {
                 hud::verdict,
                 hud::labels,
                 menu::show,
+                menu::editor,
                 sefer::show,
                 kitap::show,
                 fx::spawn,

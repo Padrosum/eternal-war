@@ -269,6 +269,27 @@ pub fn input(
         } else {
             Side::Heaven
         };
+        let side = if matches!(game.mode, crate::Mode::HotSeat) { c.turn } else { side };
+        if game.officer.is_none() && keys.any_just_pressed([KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::KeyD]) {
+            if keys.just_pressed(KeyCode::KeyD) {
+                c.truce = !c.truce;
+            } else {
+                let building = if keys.just_pressed(KeyCode::Digit1) {
+                    1
+                } else if keys.just_pressed(KeyCode::Digit2) {
+                    2
+                } else {
+                    4
+                };
+                if !c.build(side, building) {
+                    return;
+                }
+            }
+            game.campaign = Some(c);
+            store::write(&game);
+            sfx.play(Cue::Select, 0.4, 1.);
+            return;
+        }
         if keys.just_pressed(KeyCode::Tab) {
             let start = game.officer.map_or(0, |i| i + 1);
             game.officer = crate::sim::units::Kind::ALL
@@ -515,11 +536,29 @@ pub fn show(
         3 | 6 => lang::tr("Başkomutan", "Marshal"),
         _ => lang::tr("Yol seç", "Choose path"),
     };
-    let xp = c.council().0[usize::from(matches!(game.mode, crate::Mode::Play(Side::Rebel)))];
+    let seat = if matches!(game.mode, crate::Mode::HotSeat) {
+        c.turn.index()
+    } else {
+        usize::from(matches!(game.mode, crate::Mode::Play(Side::Rebel)))
+    };
+    let xp = c.council().0[seat];
     let score = if c.ending().is_some() {
         format!("{score}\n2 · {}", lang::tr("İkinci Çağ — Tufan", "Second Age — Flood"))
     } else {
-        format!("{score}\nU · {school} · XP {xp} · Tab")
+        let mark = |bit: u8| if c.buildings[seat] & bit != 0 { "+" } else { "" };
+        let deal = if c.truce {
+            lang::tr("Ateşkes: iyileşme, takviye yok", "Truce: heal, no reserves")
+        } else {
+            lang::tr("Ateşkes öner", "Offer truce")
+        };
+        localized!(
+            "{score}\nU · {school} · XP {xp} · Tab\n{} altın · Yapı 3 · D {deal}\n1 Tapınak{}   2 Kışla{}   3 Sur{}",
+            "{score}\nU · {school} · XP {xp} · Tab\n{} gold · Cost 3 · D {deal}\n1 Temple{}   2 Barracks{}   3 Wall{}",
+            c.treasury[seat],
+            mark(1),
+            mark(2),
+            mark(4)
+        )
     };
     let (turn, turn_c) = match c.ending() {
         Some(_) => (lang::tr("Sefer bitti.", "Campaign ended.").to_string(), BONE),
@@ -605,14 +644,24 @@ pub fn show(
                         ][c.feature(i) as usize],
                         [
                             lang::tr("Haberci kapıda. Takviye istiyor.", "The messenger offers reinforcements."),
-                            lang::tr("İhanet söylentisi yayıldı. Yaralıları topla.", "Rumours of betrayal. Tend the wounded?"),
-                            lang::tr("Ay kızarıyor. Gece yürüyelim mi?", "The moon turns red. March at night?")
+                            lang::tr(
+                                "İhanet söylentisi yayıldı. Yaralıları topla.",
+                                "Rumours of betrayal. Tend the wounded?"
+                            ),
+                            lang::tr("Ay kızarıyor. Gece yürüyelim mi?", "The moon turns red. March at night?"),
+                            lang::tr(
+                                "Mülteciler sığınak arıyor. Savunana yardım?",
+                                "Refugees seek shelter. Aid the defenders?"
+                            ),
+                            lang::tr("Kıtlık başladı. Erzak depolarını aç?", "Famine strikes. Open the granaries?"),
                         ][c.event()],
                         if c.choice {
                             [
                                 lang::tr("Takviye çağır", "Call reinforcements"),
                                 lang::tr("Yaraları sar", "Heal the wounded"),
                                 lang::tr("Kızıl Ay açık", "Blood Moon on"),
+                                lang::tr("Savunana iki asker", "Two defenders"),
+                                lang::tr("Her iki orduya bir asker", "One soldier per army"),
                             ][c.event()]
                         } else {
                             lang::tr("Reddet", "Decline")
@@ -639,7 +688,19 @@ pub fn show(
             lang::tr("Protez · yaralı +2", "Prosthesis · wounded +2"),
         ][game.base.gear[i] as usize];
         let rank = 1 + u8::from(crate::sim::battle::Carry::has(c.veterans, k)) + u8::from(xp >= 5);
-        let rivals = c.council().1[usize::from(matches!(game.mode, crate::Mode::Play(Side::Rebel)))];
+        let rivals = c.council().1[seat];
+        let nemesis = c
+            .history
+            .iter()
+            .rev()
+            .find_map(|line| {
+                let mut fields = line.strip_prefix("x ")?.split_whitespace().skip(1);
+                let killer = fields.next()?.parse::<usize>().ok()?;
+                let victim = fields.next()?.parse::<usize>().ok()?;
+                (victim == i).then(|| crate::sim::units::Kind::ALL.get(killer).copied()).flatten()
+            })
+            .map(lang::kind)
+            .unwrap_or("—");
         let names = crate::sim::units::Kind::ALL
             .iter()
             .filter(|o| crate::sim::battle::Carry::has(rivals, **o))
@@ -648,11 +709,12 @@ pub fn show(
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "Tab · {} · {rank}/3\nU · {path}\nI · {gear} (1/2 XP)\n{} · {}\n{} · {names}\nEnter · {}",
+            "Tab · {} · {rank}/3\nU · {path}\nI · {gear} (1/2 XP)\n{} · {}\n{} · {names}\n{} · {nemesis}\nEnter · {}",
             lang::kind(k),
             lang::tr("Yara", "Wounds"),
             c.carry.wounds[i],
             lang::tr("Rövanş", "Rivals"),
+            lang::tr("Son düşüren", "Last defeated by"),
             lang::tr("Kapat", "Close")
         )
     } else if c.ending().is_some() && c.page > 0 {

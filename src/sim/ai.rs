@@ -8,6 +8,7 @@ use super::units::{Ability, Side};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Bless(u32),
     Command { unit: u32, target: u32 },
     Deploy { unit: u32, to: Hex },
     Skill { unit: u32, to: Hex },
@@ -229,6 +230,7 @@ pub fn play_turn(b: &mut Battle) {
                 assert!(b.attack(unit, target).is_some(), "YZ geçersiz saldırı seçti: {unit} → {target}");
             }
             Action::Command { unit, target } => assert!(b.command(unit, target)),
+            Action::Bless(id) => assert!(b.bless(id)),
             Action::Deploy { unit, to } => assert!(b.deploy(unit, to)),
             Action::Skill { unit, to } => assert!(b.cast(unit, to)),
             Action::EndTurn => break,

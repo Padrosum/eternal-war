@@ -196,6 +196,20 @@ pub fn deploy(b: &mut Battle) {
     let line = (n + rebel_extra(b.setup.front) + carry.extra[1] as usize).saturating_sub(lords.len() * LORD_COST);
     rebel.extend(lords);
     rebel.extend((0..line).map(|i| REBEL_LINE[i % REBEL_LINE.len()]));
+    if b.setup.chapter >= 4 {
+        for k in &mut heaven {
+            *k = match *k {
+                Kind::Sentinel => Kind::Guard,
+                Kind::Seraph => Kind::Archer,
+                other => other,
+            };
+        }
+        for k in &mut rebel {
+            if matches!(*k, Kind::Fallen | Kind::Hooded) {
+                *k = Kind::Imp;
+            }
+        }
+    }
     for (side, army, anchor_col) in [(Side::Heaven, heaven, 1), (Side::Rebel, rebel, COLS - 2)] {
         let anchor = Hex::from_offset(anchor_col, ROWS / 2);
         let mut spots: Vec<Hex> = b

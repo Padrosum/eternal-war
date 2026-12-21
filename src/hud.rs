@@ -156,6 +156,8 @@ pub fn hint_rows(p: &mut ChildSpawnerCommands, art: &Art, f: &Fonts, lines: &[&[
 #[derive(Component)]
 pub struct HudRoot;
 #[derive(Component)]
+pub struct BannerShade;
+#[derive(Component)]
 pub struct TopRound;
 #[derive(Component)]
 pub struct TopSide;
@@ -398,15 +400,20 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 DiceVerdict,
             ));
             // büyük duyuru
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                top: Val::Percent(24.0),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: Val::Px(6.0),
-                ..default()
-            })
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: Val::Percent(100.0),
+                    top: Val::Percent(24.0),
+                    padding: UiRect::all(Val::Px(15.)),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(6.0),
+                    ..default()
+                },
+                BannerShade,
+                BackgroundColor(Color::NONE),
+            ))
             .with_children(|p| {
                 p.spawn((
                     Text::new(""),
@@ -510,7 +517,14 @@ pub fn update(
         if you { lang::tr(" · senin sıran", " · your turn") } else { "" }
     );
     put(&mut texts.p1(), side_line, side_text(b.active));
-    let throne = if b.setup.mission != crate::sim::orders::Mission::Classic {
+    let throne = if b.setup.mission == crate::sim::orders::Mission::Oracle && game.playback.is_none() {
+        if b.blessed_round == b.round {
+            lang::tr(" · Kutsama kullanıldı", " · Blessing spent")
+        } else {
+            lang::tr(" · Tıkla: +2 can ve kalkan", " · Click: heal 2 and shield")
+        }
+        .to_string()
+    } else if b.setup.mission != crate::sim::orders::Mission::Classic {
         format!(" · {}", b.setup.mission.label(lang::en()))
     } else if b.throne().is_some() {
         localized!(" · İsyan tahtta {}/3", " · Rebels on throne {}/3", b.hold[Side::Rebel.index()])
@@ -586,20 +600,17 @@ pub fn update(
         if b.deploying() && game.selected == Some(u.id) {
             body.push_str("\nShift+tık · konuşlan");
         }
-        if game.selected == Some(u.id) && !u.attacked {
-            if let Some(d) = game.hover.and_then(|h| b.unit_at(h)).filter(|d| b.can_attack(u.id, d.id)) {
-                body.push_str(&format!("\nOrtalama {:.1} yara", b.expected_damage(u, d, u.hex)).replace('.', ","));
-            }
-            if !b.used
-                && let Some(label) = crate::sim::battle::Battle::skill(u.kind)
-            {
-                let ok = game.hover.is_some_and(|h| b.valid_skill(u.id, h));
-                body.push_str(&format!(
-                    "\n{} · {label} {}",
-                    format!("{:?}", opts.skill()).replace("Key", ""),
-                    if ok { "✓" } else { "" }
-                ));
-            }
+        if game.selected == Some(u.id)
+            && !u.attacked
+            && !b.used
+            && let Some(label) = crate::sim::battle::Battle::skill(u.kind)
+        {
+            let ok = game.hover.is_some_and(|h| b.valid_skill(u.id, h));
+            body.push_str(&format!(
+                "\n{} · {label} {}",
+                format!("{:?}", opts.skill()).replace("Key", ""),
+                if ok { "✓" } else { "" }
+            ));
         }
         if lang::en() {
             body = format!(
@@ -629,10 +640,23 @@ pub fn update(
                 {
                     body.push_str(&format!("\n{:?} · {skill}", opts.skill()));
                 }
-                if let Some(d) = game.hover.and_then(|h| b.unit_at(h)).filter(|d| b.can_attack(u.id, d.id)) {
-                    body.push_str(&format!("\nExpected wounds {:.1}", b.expected_damage(u, d, u.hex)));
-                }
             }
+        }
+        if game.selected == Some(u.id)
+            && let Some(d) = game
+                .hover
+                .and_then(|h| b.unit_at(h))
+                .filter(|d| game.sees(d) && b.can_attack(u.id, d.id))
+        {
+            let (mean, kill) = b.forecast(u, d, u.hex, false);
+            let counter = if u.hex.distance(d.hex) == 1 { 1. - kill } else { 0. };
+            body = localized!(
+                "{} · ort. {mean:.1} hasar\nÖldürme %{:.0} · karşılık %{:.0}",
+                "{} · {mean:.1} expected damage\nKill {:.0}% · counter {:.0}%",
+                lang::unit_title(b, d.kind),
+                kill * 100.,
+                counter * 100.
+            );
         }
         let sub = format!("{} · {}", lang::side(u.side), lang::epithet(u.kind));
         (lang::unit_title(b, u.kind).to_string(), side_text(u.side), sub, body, Some(u.kind))
@@ -741,7 +765,13 @@ pub fn verdict(
 }
 
 /// Büyük duyuru (tur başı, Kızıl Ay, ihanet, zafer).
-pub fn banner(game: Res<Game>, screen: Res<Screen>, banner: Res<Banner>, mut banner_q: ParamSet<(TextQ<BannerText>, TextQ<BannerSub>)>) {
+pub fn banner(
+    game: Res<Game>,
+    screen: Res<Screen>,
+    banner: Res<Banner>,
+    mut banner_q: ParamSet<(TextQ<BannerText>, TextQ<BannerSub>)>,
+    mut shade: Query<&mut BackgroundColor, With<BannerShade>>,
+) {
     if *screen != Screen::Battle {
         return;
     }
@@ -752,6 +782,9 @@ pub fn banner(game: Res<Game>, screen: Res<Screen>, banner: Res<Banner>, mut ban
         (String::new(), String::new(), BONE)
     };
     let fade = banner.ttl.clamp(0.0, 0.4) / 0.4;
+    for mut bg in &mut shade {
+        bg.0 = NIGHT.with_alpha(0.82 * fade);
+    }
     for (mut t, mut c) in banner_q.p0().iter_mut() {
         if t.0 != bt {
             t.0 = bt.clone();
@@ -763,7 +796,12 @@ pub fn banner(game: Res<Game>, screen: Res<Screen>, banner: Res<Banner>, mut ban
     } else {
         lang::tr("Enter: menü", "Enter · menu")
     };
-    let sub = if b.winner.is_some() { format!("{bs}\n{next}") } else { bs };
+    let continuing = (1..=5).contains(&b.setup.chapter) && game.playback.is_none() && game.duel.is_none();
+    let sub = if b.winner.is_some() && !continuing {
+        format!("{bs}\n{next}")
+    } else {
+        bs
+    };
     for (mut t, mut c) in banner_q.p1().iter_mut() {
         if t.0 != sub {
             t.0 = sub.clone();

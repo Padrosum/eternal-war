@@ -221,6 +221,7 @@ pub fn setup(
 
 /// `Game.generation` değişince tahtayı (karolar, işaretler, birlikler) baştan kurar.
 pub fn rebuild(
+    menu: Res<crate::menu::MenuState>,
     mut commands: Commands,
     assets: Res<AssetServer>,
     game: Res<Game>,
@@ -251,7 +252,13 @@ pub fn rebuild(
                 &assets,
                 format!(
                     "models/tiles/{}_{variant}.glb",
-                    if b.setup.second_age() && *t == Terrain::Pillars {
+                    if (b.setup.second_age()
+                        || matches!(
+                            b.setup.mission,
+                            crate::sim::orders::Mission::Siege | crate::sim::orders::Mission::Crown
+                        ))
+                        && *t == Terrain::Pillars
+                    {
                         "city"
                     } else {
                         t.model()
@@ -270,7 +277,9 @@ pub fn rebuild(
             BoardItem,
         ));
     }
-    rig.target = (lo + hi) / 2.0;
+    if !menu.editing || *built == 1 {
+        rig.target = (lo + hi) / 2.0;
+    }
     for u in &b.units {
         if !u.alive() {
             continue;
@@ -318,6 +327,7 @@ fn spawn_unit(commands: &mut Commands, assets: &AssetServer, kit: &Kit, id: u32,
 // ------------------------------------------------------------ kamera ve fare
 
 pub fn camera_control(
+    menu: Res<crate::menu::MenuState>,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     scroll: Res<AccumulatedMouseScroll>,
@@ -339,7 +349,7 @@ pub fn camera_control(
         *t = Transform::from_translation(target + back * dist).looking_at(target, Vec3::Y);
         return;
     }
-    if *screen != Screen::Battle {
+    if *screen != Screen::Battle && !menu.editing {
         rig.yaw += dt * 0.06;
     } else {
         let mut pan = Vec2::ZERO;
@@ -391,7 +401,18 @@ pub fn camera_control(
         let f = if end { 0.55 } else { ((banner.ttl - 1.) / 3.).clamp(0., 1.) };
         let angle = rig.yaw_now + if end { time.elapsed_secs() * 0.2 } else { f * 0.45 };
         let pitch = (52. - f * 23.).to_radians();
-        let target = Vec3::new(rig.target.x, 0., rig.target.y);
+        let mut target = Vec3::new(rig.target.x, 0., rig.target.y);
+        if game.battle.setup.chapter >= 4 {
+            let b = &game.battle;
+            let focal = b
+                .map
+                .keys()
+                .filter(|h| b.objective(**h))
+                .min_by_key(|h| h.to_offset().1.abs_diff(4));
+            if let Some(h) = focal {
+                target = target.lerp(hex_pos(*h), f * 0.75);
+            }
+        }
         let back = Quat::from_rotation_y(angle) * Vec3::new(0., pitch.sin(), pitch.cos());
         *t = Transform::from_translation(target + back * rig.dist_now * (1. - f * 0.3)).looking_at(target, Vec3::Y);
         return;
@@ -478,6 +499,13 @@ fn do_action(
         return;
     }
     match action {
+        Action::Bless(id) => {
+            if game.battle.bless(id) {
+                game.actions.push(action);
+                sfx.play(Cue::Turn, 0.7, 1.3);
+                game.push_log(format!("{} · {}", game.unit_name(id), lang::tr("Kutsandı", "Blessed")));
+            }
+        }
         Action::Command { unit, target } => {
             if game.battle.command(unit, target) {
                 game.actions.push(action);
@@ -512,7 +540,12 @@ fn do_action(
             }
         }
         Action::Attack { unit, target } => {
-            let forts = game.battle.map.values().filter(|t| **t == Terrain::Pillars).count();
+            let forts = [unit, target].map(|id| {
+                game.battle
+                    .unit(id)
+                    .map(|u| u.hex)
+                    .filter(|h| game.battle.map.get(h) == Some(&Terrain::Pillars))
+            });
             if let Some(c) = game.battle.attack(unit, target) {
                 game.actions.push(action);
                 let a = game
@@ -552,7 +585,13 @@ fn do_action(
                         fx.push(Fx::Bolt { from, to, side: a });
                     }
                 }
-                if game.battle.map.values().filter(|t| **t == Terrain::Pillars).count() != forts {
+                for h in forts.into_iter().flatten() {
+                    if game.battle.map.get(&h) == Some(&Terrain::Pillars) {
+                        continue;
+                    }
+                    fx.push(Fx::Breach(hex_pos(h)));
+                    game.push_log(lang::tr("Savunma hattı yıkıldı", "Defences breached").into());
+                    sfx.play(Cue::Defect, 0.35, 0.6);
                     game.generation += 1;
                 }
                 dice.start(c.clone(), a, d);
@@ -634,6 +673,25 @@ pub fn input(
                 *screen = Screen::Menu;
             }
         }
+        return;
+    }
+    if game.battle.setup.mission == crate::sim::orders::Mission::Oracle
+        && game.playback.is_none()
+        && game.duel.is_none()
+        && mouse.just_pressed(MouseButton::Left)
+        && !busy(&dice, &walkers)
+        && let Some(id) = game.hover.and_then(|h| game.battle.unit_at(h)).map(|u| u.id)
+    {
+        do_action(
+            Action::Bless(id),
+            &mut game,
+            &mut commands,
+            &views,
+            &mut dice,
+            &mut last,
+            &mut sfx,
+            &mut fx,
+        );
         return;
     }
     if !game.human_turn() || busy(&dice, &walkers) {
@@ -859,7 +917,7 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
                     1.6,
                 );
                 if *round == 1 && *side == Side::Heaven && game.battle.setup.chapter != 0 {
-                    let (name, story) = lang::chapter(game.battle.setup.chapter);
+                    let (name, story) = lang::chapter(game.battle.setup.chapter, game.battle.setup.mission);
                     banner.show(name, story, HEAVEN_GOLD, 4.0);
                 }
                 sfx.play(Cue::Turn, 0.5, if *side == Side::Heaven { 1.0 } else { 0.8 });
@@ -904,7 +962,15 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
                 banner.show(
                     localized!("{} KAZANDI", "{} WON", lang::side(*side).to_uppercase()),
                     match game.battle.setup.chapter {
-                        1 | 2 if game.playback.is_none() => lang::tr("Enter · Sonraki bölüm", "Enter · Next chapter"),
+                        1..=5 if game.playback.is_none() => lang::tr("Enter · Sonraki bölüm", "Enter · Next chapter"),
+                        6 if *side == Side::Heaven => lang::tr(
+                            "İki krallık kılıçlarını gömdü. Irmağın iki yakasında da pazar kuruldu.",
+                            "The kingdoms buried their swords. Markets opened on both banks.",
+                        ),
+                        6 => lang::tr(
+                            "Taç eritildi. Üç kent artık devlere haraç veriyor.",
+                            "The crown was melted down. Three cities now pay tribute to the giants.",
+                        ),
                         3 if *side == Side::Heaven => lang::tr(
                             "Tufan çekildi. Tepedeki insanlar yeni bir şehir kurdu.",
                             "The flood receded. The survivors founded a city.",
@@ -1031,8 +1097,18 @@ pub fn sync_units(
                 {
                     let dir = (hex_pos(o.hex) - goal).normalize_or_zero();
                     let k = (dice.t / 0.5).clamp(0.0, 1.0);
-                    let reach = if c.ranged { -0.12 } else { 0.48 };
+                    let reach = if c.ranged {
+                        -0.12
+                    } else if u.kind == Kind::Azrael {
+                        0.86
+                    } else {
+                        0.48
+                    };
                     lunge = dir * reach * (k * PI).sin();
+                    let arc = (k * PI).sin();
+                    if matches!(u.kind, Kind::Gabriel | Kind::Azazel) {
+                        lunge += Vec3::Y.cross(dir) * arc * if u.kind == Kind::Gabriel { 0.48 } else { -0.48 };
+                    }
                 }
             }
             let want = goal + lunge;
@@ -1096,6 +1172,7 @@ pub fn sync_units(
 
 /// Seçim, hareket ve saldırı işaretleri; imlecin altındaki karo.
 pub fn marks(
+    menu: Res<crate::menu::MenuState>,
     game: Res<Game>,
     kit: Res<Kit>,
     dice: Res<DiceShow>,
@@ -1125,7 +1202,7 @@ pub fn marks(
             Some(2)
         } else if reach.contains_key(&h) {
             Some(0)
-        } else if game.hover == Some(h) && game.started {
+        } else if game.hover == Some(h) && (game.started || menu.editing) {
             Some(2)
         } else if show && game.selected.is_none() && b.unit_at(h).is_some_and(|u| u.side == b.active && !u.attacked) {
             Some(4)

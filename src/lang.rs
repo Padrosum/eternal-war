@@ -421,7 +421,15 @@ pub fn skill(k: Kind) -> Option<&'static str> {
 }
 
 pub fn unit_title(b: &crate::sim::battle::Battle, k: Kind) -> &'static str {
-    if b.setup.second_age() {
+    if b.setup.chapter >= 4 {
+        match k {
+            Kind::Guard => tr("Aram mızraklısı", "Aram spearman"),
+            Kind::Archer => tr("Aram okçusu", "Aram archer"),
+            Kind::Imp => tr("Uruk akıncısı", "Uruk raider"),
+            Kind::RedDemon => tr("Uruk devi", "Uruk giant"),
+            _ => kind(k),
+        }
+    } else if b.setup.second_age() {
         match k {
             Kind::Guard => tr("İnsan muhafız", "Human guard"),
             Kind::Archer => tr("İnsan okçu", "Human archer"),
@@ -435,8 +443,51 @@ pub fn unit_title(b: &crate::sim::battle::Battle, k: Kind) -> &'static str {
     }
 }
 
-pub fn chapter(n: u8) -> (&'static str, &'static str) {
+pub fn chapter(n: u8, mission: crate::sim::orders::Mission) -> (&'static str, &'static str) {
+    use crate::sim::orders::Mission::*;
     match n {
+        4 if mission == Crown => (
+            tr("ÜÇÜNCÜ ÇAĞ · ARAM", "THIRD AGE · ARAM"),
+            tr(
+                "Tufandan sağ kalanlar bir kral arıyor. Aram adına üç kentten ikisini tut.",
+                "The survivors seek a king. Hold two cities for Aram.",
+            ),
+        ),
+        4 => (
+            tr("ÜÇÜNCÜ ÇAĞ · URUK", "THIRD AGE · URUK"),
+            tr(
+                "Devler geçidi kapattı. On iki tur içinde doğu kalesine gir.",
+                "Giants barred the pass. Take the eastern keep in twelve rounds.",
+            ),
+        ),
+        5 if mission == Gate => (
+            tr("V · IRMAK ANDI", "V · RIVER OATH"),
+            tr(
+                "Aram tacı aldı. Uruk karşı saldırıda. Batıyı sekiz tur koru.",
+                "Aram took the crown. Hold the west against Uruk for eight rounds.",
+            ),
+        ),
+        5 => (
+            tr("V · SÜRGÜN", "V · EXILE"),
+            tr(
+                "Uruk sokakları tuttu. İki yaralıyı doğuya götür.",
+                "Uruk controls the streets. Escort two wounded east.",
+            ),
+        ),
+        6 if mission == Siege => (
+            tr("VI · SON SUR", "VI · LAST WALL"),
+            tr(
+                "Uruk’a giden son kapı. Doğu kalesini al.",
+                "The last gate to Uruk. Take the eastern keep.",
+            ),
+        ),
+        6 => (
+            tr("VI · KIRIK TAÇ", "VI · BROKEN CROWN"),
+            tr(
+                "Sürgünler geri döndü. Üç kentten ikisini tut.",
+                "The exiles return. Hold two of the three cities.",
+            ),
+        ),
         1 => (
             tr("I · GÖZCÜLER", "I · WATCHERS"),
             tr(

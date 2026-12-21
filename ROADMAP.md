@@ -4,6 +4,18 @@ Yeni Yaratılış'ın birinci çağ isyanı: gökte Göksel Ordu ile Lucifer'in 
 altıgen haritada d6 zar havuzuyla. Bu belge neyin bittiğini ve sırada ne
 olduğunu gösterir; sıralama değişebilir, her sürüm oynanabilir kalır.
 
+## 21 Aralık 2026 · Kızıl Ufuk sonrası geliştirme
+
+Başlıklar planlanan sürümleri gösterir. GitHub sürümü hâlâ v1.1.1. [Oynanış ve deneme kılavuzu](docs/ucuncu-cag.md).
+
+| Aşama | Yerel oynanabilir kapsam | Kalan deneme ve genişletme |
+|---|---|---|
+| 1.2 Düşenler | Kalıcı ihanet, kişisel rövanş geçmişi, komutan kaybı ve moral, ölüm ve karşılık ihtimali | İlişkilerde dostluk ve rekabetin dengesi |
+| 1.3 Savaş Sanatı | Kuşatma, savunma hattı, yıkım parçacıkları, üç komutanın saldırı hareketi | Kuşatma dengesi ve diğer komutanlar |
+| 1.4 Göksel Meclis | Başkent hazinesi, üç yapı, ateşkes, mülteci ve kıtlık kararları | Çok taraflı ittifaklar |
+| 1.5 Kıyamet | Taç, Tanrının Gözü, 3B arazi editörü, SSH ile özel düello başlatıcısı | İki bağımsız bağlantıdan deneme, genel eşleştirme hizmeti |
+| 2.0 Üçüncü Çağ | Aram ve Uruk, üç dallanan bölüm, hedefe yönelen kamera, iki son | Özgün karakter modelleri, uzun ara sahneler, oyuncu dengesi |
+
 ## 20 Aralık 2026 · v1.1.0 · İkinci Çağ
 
 Tablodaki sürüm adları ilk planlama hedeflerini gösterir. Oynanabilir özellikler [v1.1.0](docs/surum-notlari/v1.1.0.md) kapsamında bir araya geldi. [Oynanış ve kurulum](docs/sonrasi.md).

@@ -52,6 +52,10 @@ pub fn setup_text(s: &Setup) -> String {
     for n in s.draft {
         out.push_str(&format!(" {n}"));
     }
+    // Karolar 1..935, teçhizat 1000+; eski tekrarlar moral kuralını kullanmaz.
+    if s.morale {
+        out.push_str(" 999");
+    }
     for i in 0..Kind::COUNT {
         if s.schools[i] != 0 || s.gear[i] != 0 {
             out.push_str(&format!(" {}", 1000 + i * 16 + s.schools[i] as usize * 4 + s.gear[i] as usize));
@@ -67,7 +71,7 @@ pub fn setup_text(s: &Setup) -> String {
 
 pub fn parse_setup(t: &str) -> Option<Setup> {
     let v: Vec<u64> = t.split_whitespace().map(|x| x.parse().ok()).collect::<Option<_>>()?;
-    if v.len() != 14 + Kind::COUNT && !(30 + Kind::COUNT..=147 + 2 * Kind::COUNT).contains(&v.len()) {
+    if v.len() != 14 + Kind::COUNT && !(30 + Kind::COUNT..=148 + 2 * Kind::COUNT).contains(&v.len()) {
         return None;
     }
     let mut wounds = [0u8; Kind::COUNT];
@@ -79,11 +83,16 @@ pub fn parse_setup(t: &str) -> Option<Setup> {
     let mut gear = schools;
     let mut draft = [0; 8];
     let mut tiles = [0; 117];
+    let mut morale = false;
     if v.len() > i + 3 {
         for (n, value) in draft.iter_mut().zip(&v[i + 11..]) {
             *n = u8::try_from(*value).ok()?;
         }
         for code in &v[i + 19..] {
+            if *code == 999 {
+                morale = true;
+                continue;
+            }
             if *code >= 1000 {
                 let n = usize::try_from(code - 1000).ok()?;
                 *schools.get_mut(n / 16)? = ((n % 16) / 4) as u8;
@@ -99,9 +108,10 @@ pub fn parse_setup(t: &str) -> Option<Setup> {
     }
     let val = |k: usize| v.get(i + k).copied().unwrap_or_default();
     let s = Setup {
+        morale,
         schools,
         gear,
-        chapter: val(6).min(3) as u8,
+        chapter: val(6).min(6) as u8,
         renown: [val(7) as u8, val(8) as u8],
         rivals: [val(9) as u32, val(10) as u32],
         draft,
@@ -134,7 +144,17 @@ impl SaveData {
         let mut out = format!("{MAGIC}\nmode {}\nbase {}\n", self.mode, setup_text(&self.base));
         if let Some(c) = &self.campaign {
             out.push_str(&format!("campaign {}\n", c.seed));
-            out.push_str(&format!("carry {}\n", setup_text(&Setup { carry: c.carry, ..self.base })));
+            out.push_str(&format!(
+                "cities {} {} {} {} {}\n",
+                c.treasury[0], c.treasury[1], c.buildings[0], c.buildings[1], c.truce as u8
+            ));
+            out.push_str(&format!(
+                "carry {}\n",
+                setup_text(&Setup {
+                    carry: c.carry,
+                    ..self.base
+                })
+            ));
             out.push_str(&format!("turn {}\n", c.turn.index()));
             out.push_str(&format!("pending {}\n", c.pending.map(|p| p as i64).unwrap_or(-1)));
             let owners: String = c.map.regions.iter().map(|r| if r.owner == Side::Rebel { '1' } else { '0' }).collect();
@@ -162,6 +182,7 @@ impl SaveData {
                     Action::Move { unit, to } => format!("m {unit} {} {}\n", to.q, to.r),
                     Action::Attack { unit, target } => format!("a {unit} {target}\n"),
                     Action::Command { unit, target } => format!("c {unit} {target}\n"),
+                    Action::Bless(id) => format!("b {id}\n"),
                     Action::EndTurn => "e\n".into(),
                 });
             }
@@ -187,6 +208,16 @@ impl SaveData {
                 "mode" => data.mode = rest.trim().parse().ok()?,
                 "base" => data.base = parse_setup(rest)?,
                 "campaign" => data.campaign = Some(Campaign::new(rest.trim().parse().ok()?)),
+                "cities" => {
+                    let city = rest.split_whitespace().map(str::parse::<u8>).collect::<Result<Vec<_>, _>>().ok()?;
+                    let [a, b, x @ 0..=7, y @ 0..=7, t @ 0..=1] = city[..] else {
+                        return None;
+                    };
+                    let c = data.campaign.as_mut()?;
+                    c.treasury = [a, b];
+                    c.buildings = [x, y];
+                    c.truce = t != 0;
+                }
                 "carry" => data.campaign.as_mut()?.carry = parse_setup(rest)?.carry,
                 "turn" => data.campaign.as_mut()?.turn = side(rest.trim().parse().ok()?),
                 "pending" => {
@@ -260,6 +291,7 @@ impl SaveData {
                     });
                 }
                 "e" => data.battle.as_mut()?.1.push(Action::EndTurn),
+                "b" => data.battle.as_mut()?.1.push(Action::Bless(rest.trim().parse().ok()?)),
                 "" => {}
                 _ => return None,
             }
@@ -280,6 +312,7 @@ pub fn apply(b: &mut Battle, a: Action) -> bool {
     }
     match a {
         Action::Command { unit, target } => b.command(unit, target),
+        Action::Bless(id) => b.bless(id),
         Action::Deploy { unit, to } => b.deploy(unit, to),
         Action::Skill { unit, to } => b.cast(unit, to),
         Action::Move { unit, to } => b.move_unit(unit, to).is_some(),
@@ -309,6 +342,33 @@ mod tests {
     use crate::sim::ai;
 
     #[test]
+    fn blessing_has_a_round_limit_and_replays() {
+        let setup = Setup {
+            mission: super::super::orders::Mission::Oracle,
+            ..Default::default()
+        };
+        let mut b = Battle::new(setup);
+        let id = b.units[0].id;
+        assert!(!b.bless(u32::MAX));
+        assert!(b.bless(id));
+        assert!(!b.bless(id));
+        let data = SaveData {
+            mode: 3,
+            base: setup,
+            campaign: None,
+            battle: Some((setup, vec![Action::Bless(id)])),
+        };
+        let (s, acts) = SaveData::from_text(&data.to_text()).unwrap().battle.unwrap();
+        let mut restored = replay(s, &acts).unwrap();
+        assert_eq!(restored.shield, Some(id));
+        assert!(!restored.bless(id));
+        restored.end_turn();
+        restored.end_turn();
+        assert!(restored.bless(id));
+        assert!(!Battle::new(Setup::default()).bless(id));
+    }
+
+    #[test]
     fn replay_reproduces_the_battle_exactly() {
         let setup = Setup {
             seed: 77,
@@ -336,6 +396,9 @@ mod tests {
         camp.turn = Side::Heaven;
         camp.pending = camp.ai_choice();
         camp.choice = true;
+        camp.treasury = [7, 5];
+        camp.buildings = [1, 6];
+        camp.truce = true;
         camp.bonus = true;
         camp.veterans = 12;
         camp.lost = 2;
@@ -352,6 +415,7 @@ mod tests {
         assert_eq!(back.to_text(), data.to_text());
         let (bc, dc) = (back.campaign.as_ref().unwrap(), data.campaign.as_ref().unwrap());
         assert_eq!(bc.map, dc.map);
+        assert_eq!((bc.treasury, bc.buildings, bc.truce), ([7, 5], [1, 6], true));
         assert_eq!((bc.turn, bc.pending, &bc.results), (dc.turn, dc.pending, &dc.results));
         let r = replay(setup, &back.battle.unwrap().1).expect("yeniden oynanmalı");
         assert_eq!(r.round, b.round);
