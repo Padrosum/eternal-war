@@ -216,6 +216,7 @@ impl Carry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setup {
+    pub morale: bool,
     pub mission: super::orders::Mission,
     pub path: u8,
     /// Her komutana ayrı yol ve tek teçhizat yuvası.
@@ -257,6 +258,7 @@ impl Default for Setup {
             fog: false,
             level: 1,
             region: 0,
+            morale: false,
             veterans: 0,
             front: Front::Council,
             size: ArmySize::Medium,
@@ -272,6 +274,7 @@ impl Default for Setup {
 
 #[derive(Clone, Debug)]
 pub struct Battle {
+    pub blessed_round: u32,
     pub whisper: Option<u32>,
     pub evacuate: Vec<u32>,
     pub history: Vec<String>,
@@ -299,6 +302,7 @@ impl Battle {
         let mut rng = Pcg32::new(setup.seed);
         let (cols, rows, map) = super::front::generate(setup.front, &mut rng);
         let mut b = Battle {
+            blessed_round: 0,
             whisper: None,
             evacuate: vec![],
             history: vec![],
@@ -632,6 +636,9 @@ impl Battle {
         let mut n = if counter { s.atk.saturating_sub(1).max(1) as i8 } else { s.atk as i8 };
         let mut mods = Vec::new();
         let mut extra = self.training(a, 2) as i8;
+        if self.setup.chapter >= 4 && a.kind == Kind::Imp && from.to_offset().0 < self.cols / 2 {
+            extra += 1;
+        }
         extra += match self.setup.gear[a.kind.index()] {
             1 => 1,
             2 => 2,
@@ -663,7 +670,13 @@ impl Battle {
             extra += i8::from(!counter && back && from.distance(d.hex) == 1);
             extra += i8::from(self.map.get(&from) == Some(&Terrain::Marble) && self.map.get(&d.hex) != Some(&Terrain::Marble));
             extra += i8::from(self.flies(a) && !self.flies(d));
-            extra -= i8::from(self.panicked(a));
+        }
+        extra -= i8::from(self.panicked(a));
+        if self.setup.mission == super::orders::Mission::Siege
+            && self.map.get(&d.hex) == Some(&Terrain::Pillars)
+            && from.distance(d.hex) == 1
+        {
+            extra += 2;
         }
         if extra != 0 {
             n += extra;
@@ -731,7 +744,11 @@ impl Battle {
             && self
                 .alive(d.side)
                 .any(|o| o.id != d.id && o.hex.distance(d.hex) == 1 && Carry::has(self.setup.veterans, o.kind));
-        let trained = self.training(d, 1) as i8 + i8::from(guard_pair) - i8::from(self.setup.gear[d.kind.index()] == 2);
+        let formation = self.setup.chapter >= 4
+            && matches!(d.kind, Kind::Guard | Kind::Archer)
+            && self.alive(d.side).any(|u| u.kind == Kind::Guard && u.hex.distance(d.hex) == 1);
+        let trained =
+            self.training(d, 1) as i8 + i8::from(guard_pair) + i8::from(formation) - i8::from(self.setup.gear[d.kind.index()] == 2);
         if trained != 0 {
             n += trained;
             mods.push(Mod::Tactic(trained));
@@ -764,7 +781,12 @@ impl Battle {
 
     /// Beklenen hasar (zar atmadan).
     pub fn expected_damage(&self, a: &Unit, d: &Unit, from: Hex) -> f32 {
-        let (n, _) = self.attack_dice(a, d, from, false);
+        self.forecast(a, d, from, false).0
+    }
+
+    /// Beklenen can kaybı ve öldürme olasılığı. Rastgele sayı akışını tüketmez.
+    pub fn forecast(&self, a: &Unit, d: &Unit, from: Hex, counter: bool) -> (f32, f32) {
+        let (n, _) = self.attack_dice(a, d, from, counter);
         let p = (7 - Self::hit_need(a.kind)) as f32 / 6.0;
         let (m, _) = self.defense_vs(Some(a.kind), d);
         fn dist(n: u8, p: f32) -> Vec<f32> {
@@ -779,17 +801,18 @@ impl Battle {
             v
         }
         let blocks = dist(m, (7 - BLOCK_ON) as f32 / 6.);
-        dist(n, p)
-            .iter()
-            .enumerate()
-            .map(|(i, x)| {
-                blocks
-                    .iter()
-                    .enumerate()
-                    .map(|(j, y)| x * y * i.saturating_sub(j).min(d.hp as usize) as f32)
-                    .sum::<f32>()
-            })
-            .sum()
+        let mut mean = 0.;
+        let mut lethal = 0.;
+        for (hits, x) in dist(n, p).iter().enumerate() {
+            for (blocked, y) in blocks.iter().enumerate() {
+                let damage = hits.saturating_sub(blocked).min(d.hp as usize);
+                mean += x * y * damage as f32;
+                if damage == d.hp as usize {
+                    lethal += x * y;
+                }
+            }
+        }
+        (mean, lethal.clamp(0., 1.))
     }
 
     fn exchange(&mut self, a_id: u32, d_id: u32, counter: bool) -> Exchange {
@@ -856,6 +879,20 @@ impl Battle {
             strike,
             counter,
         })
+    }
+
+    pub fn bless(&mut self, id: u32) -> bool {
+        if self.setup.mission != super::orders::Mission::Oracle
+            || self.winner.is_some()
+            || self.blessed_round == self.round
+            || self.unit(id).is_none()
+        {
+            return false;
+        }
+        self.blessed_round = self.round;
+        self.restore(id, 2);
+        self.shield = Some(id);
+        true
     }
 
     fn restore(&mut self, id: u32, amount: u8) {
@@ -1159,6 +1196,22 @@ mod tests {
         b
     }
 
+    #[test]
+    fn one_hp_forecast_and_rally() {
+        let mut b = empty(Front::Garden);
+        b.setup.morale = true;
+        let h = Hex::new(3, 3);
+        let id = b.add_unit(Kind::Guard, Side::Heaven, h);
+        let d = b.add_unit(Kind::Imp, Side::Rebel, h.neighbors()[0]);
+        b.unit_mut(d).unwrap().hp = 1;
+        let (mean, kill) = b.forecast(b.unit(id).unwrap(), b.unit(d).unwrap(), h, false);
+        assert!(kill > 0. && kill < 1. && (mean - kill).abs() < 0.0001);
+        let hero = b.add_unit(Kind::Michael, Side::Heaven, h.neighbors()[1]);
+        b.unit_mut(hero).unwrap().hp = 0;
+        assert!(b.panicked(b.unit(id).unwrap()));
+        b.add_unit(Kind::Gabriel, Side::Heaven, h.neighbors()[2]);
+        assert!(!b.panicked(b.unit(id).unwrap()));
+    }
     #[test]
     fn zone_of_control_stops_movement() {
         let mut b = empty(Front::Garden);

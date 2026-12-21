@@ -171,6 +171,45 @@ pub fn load(game: &mut Game) -> Option<bool> {
     Some(game.started)
 }
 
+fn replay_path() -> Option<PathBuf> {
+    Some(path()?.with_extension("replay"))
+}
+pub fn archive(game: &Game) {
+    if disabled() || game.lesson.is_some() {
+        return;
+    }
+    let Some(p) = replay_path() else { return };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let data = SaveData {
+        base: game.battle.setup,
+        mode: 3,
+        battle: Some((game.battle.setup, game.actions.clone())),
+        campaign: None,
+    };
+    let tmp = p.with_extension("replay.tmp");
+    if let Err(e) = std::fs::write(&tmp, data.to_text()).and_then(|_| std::fs::rename(tmp, p)) {
+        warn!("Tekrar yazılamadı {e}");
+    }
+}
+pub fn play(game: &mut Game) -> bool {
+    let Some((setup, acts)) = replay_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| SaveData::from_text(&s))
+        .and_then(|d| d.battle)
+    else {
+        return false;
+    };
+    if save::replay(setup, &acts).is_none_or(|b| b.winner.is_none()) {
+        return false;
+    }
+    game.reset(setup, Mode::Watch);
+    game.playback = Some(acts.into());
+    game.started = true;
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,43 +269,4 @@ mod tests {
         assert!(!exists());
         let _ = std::fs::remove_dir_all(dir);
     }
-}
-
-fn replay_path() -> Option<PathBuf> {
-    Some(path()?.with_extension("replay"))
-}
-pub fn archive(game: &Game) {
-    if disabled() || game.lesson.is_some() {
-        return;
-    }
-    let Some(p) = replay_path() else { return };
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let data = SaveData {
-        base: game.battle.setup,
-        mode: 3,
-        battle: Some((game.battle.setup, game.actions.clone())),
-        campaign: None,
-    };
-    let tmp = p.with_extension("replay.tmp");
-    if let Err(e) = std::fs::write(&tmp, data.to_text()).and_then(|_| std::fs::rename(tmp, p)) {
-        warn!("Tekrar yazılamadı {e}");
-    }
-}
-pub fn play(game: &mut Game) -> bool {
-    let Some((setup, acts)) = replay_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| SaveData::from_text(&s))
-        .and_then(|d| d.battle)
-    else {
-        return false;
-    };
-    if save::replay(setup, &acts).is_none_or(|b| b.winner.is_none()) {
-        return false;
-    }
-    game.reset(setup, Mode::Watch);
-    game.playback = Some(acts.into());
-    game.started = true;
-    true
 }

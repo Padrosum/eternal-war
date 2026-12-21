@@ -18,10 +18,15 @@ pub enum Mission {
     Gate,
     Flood,
     Waves,
+    Siege,
+    Crown,
+    Oracle,
 }
 use Mission::*;
 impl Mission {
-    pub const ALL: [Self; 10] = [Classic, Loyalty, LastStand, Hunt, Escort, Seals, Rescue, Gate, Flood, Waves];
+    pub const ALL: [Self; 13] = [
+        Classic, Loyalty, LastStand, Hunt, Escort, Seals, Rescue, Gate, Flood, Waves, Siege, Crown, Oracle,
+    ];
     pub fn label(self, en: bool) -> &'static str {
         let labels = if en {
             [
@@ -35,6 +40,9 @@ impl Mission {
                 "Guard west · 8",
                 "Flood · hold center",
                 "Endless waves",
+                "Siege · take east keep",
+                "Crown · hold 2 of 3",
+                "God’s Eye · AI vs AI",
             ]
         } else {
             [
@@ -48,6 +56,9 @@ impl Mission {
                 "Batıyı koru · 8",
                 "Tufan · merkezi tut",
                 "Sonsuz dalga",
+                "Kuşatma · doğu kalesini al",
+                "Taç · 3 kentten 2’sini tut",
+                "Tanrının Gözü · YZ vs YZ",
             ]
         };
         labels[self as usize]
@@ -58,6 +69,8 @@ impl Mission {
             LastStand => 10,
             Hunt | Gate => 8,
             Flood => 9,
+            Siege => 12,
+            Crown => 10,
             Waves => u32::MAX,
             _ => 20,
         }
@@ -69,6 +82,8 @@ impl Battle {
         match self.setup.mission {
             Escort | Rescue => x == self.cols - 1,
             Gate => x == 0,
+            Siege => (x, y) == (10, 4),
+            Crown => matches!((x, y), (4, 2) | (6, 6) | (8, 2)),
             Seals => x == self.cols / 2 && [1, self.rows / 2, self.rows - 2].contains(&y),
             Flood => x == self.cols / 2 && y == self.rows / 2,
             _ => false,
@@ -133,6 +148,17 @@ impl Battle {
                 self.map.insert(h, super::units::Terrain::Marble);
             }
         }
+        if m == Siege {
+            for y in 0..self.rows {
+                self.map.insert(Hex::from_offset(8, y), super::units::Terrain::Pillars);
+            }
+            self.map.insert(Hex::from_offset(10, 4), super::units::Terrain::Marble);
+        }
+        if m == Crown {
+            for (x, y) in [(4, 2), (6, 6), (8, 2)] {
+                self.map.insert(Hex::from_offset(x, y), super::units::Terrain::Pillars);
+            }
+        }
         if m == Rescue {
             while self.alive(Heaven).filter(|u| !u.kind.stats().hero).count() < 3 {
                 let Some(h) = self.map.keys().copied().find(|h| h.to_offset().0 < 3 && self.unit_at(*h).is_none()) else {
@@ -174,7 +200,7 @@ impl Battle {
         let occupied = |side| self.alive(side).filter(|u| self.objective(u.hex)).count();
         let escorts = |k| self.alive(Heaven).find(|u| u.kind == k);
         let success = match self.setup.mission {
-            Classic | Waves => return None,
+            Classic | Waves | Oracle => return None,
             Loyalty => {
                 if escorts(Kind::Azazel).is_none() {
                     Some(Rebel)
@@ -183,6 +209,8 @@ impl Battle {
                 }
             }
             LastStand => deadline.then_some(Heaven),
+            Siege => (occupied(Heaven) > 0).then_some(Heaven),
+            Crown => [Heaven, Rebel].into_iter().find(|s| occupied(*s) >= 2),
             Hunt => (!self.alive(Rebel).any(|u| u.kind == Kind::Lucifer)).then_some(Heaven),
             Escort => match escorts(Kind::Gabriel) {
                 None => Some(Rebel),
@@ -317,9 +345,14 @@ impl Battle {
         self.setup.mission != Classic && matches!(u.kind, Kind::Seraph | Kind::EyeBeast)
     }
     pub fn panicked(&self, u: &Unit) -> bool {
-        self.setup.mission != Classic
+        (self.setup.mission != Classic || self.setup.morale)
             && !u.kind.stats().hero
-            && u.hp <= 2
+            && (u.hp <= 2
+                || (self.setup.morale || matches!(self.setup.mission, Siege | Crown))
+                    && self
+                        .units
+                        .iter()
+                        .any(|o| o.side == u.side && o.kind.stats().hero && !o.alive() && o.hex.distance(u.hex) <= 2))
             && !self.alive(u.side).any(|o| o.kind.stats().hero && o.hex.distance(u.hex) <= 2)
     }
 }
@@ -341,6 +374,40 @@ impl super::battle::Setup {
         [10, 16, 22][self.size.index()] - spent
     }
 }
+impl Battle {
+    pub fn next_chapter(&self) -> Option<super::battle::Setup> {
+        let (winner, _) = self.winner?;
+        let mut s = self.setup;
+        (s.mission, s.front) = match s.chapter {
+            1 => (Rescue, super::battle::Front::BloodLakes),
+            2 => (Flood, super::battle::Front::Council),
+            3 if winner == Heaven => (Crown, super::battle::Front::Garden),
+            3 => (Siege, super::battle::Front::ShadowShore),
+            4 if winner == Heaven => (Gate, super::battle::Front::Council),
+            4 => (Rescue, super::battle::Front::BloodLakes),
+            5 if winner == Heaven => (Siege, super::battle::Front::ShadowShore),
+            5 => (Crown, super::battle::Front::Garden),
+            _ => return None,
+        };
+        s.chapter += 1;
+        s.seed = s.seed.wrapping_mul(31).wrapping_add(7) % 100000;
+        s.carry.extra = [0; 2];
+        s.carry.extra[winner.index()] = 2;
+        s.renown[winner.index()] = s.renown[winner.index()].saturating_add(1);
+        for u in self.units.iter().filter(|u| u.kind.stats().hero) {
+            let i = u.kind.index();
+            if u.side != u.kind.native_side() {
+                s.carry.fallen |= 1 << i;
+            }
+            if u.alive() {
+                s.veterans |= 1 << i;
+            }
+            s.carry.wounds[i] = u.kind.stats().hp.saturating_sub(u.hp).saturating_sub(2).min(3);
+        }
+        Some(s)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,6 +510,65 @@ mod tests {
         assert!(b.units.len() > n);
     }
     #[test]
+    fn third_age_branches_and_ends() {
+        for winner in [Heaven, Rebel] {
+            let mut b = Battle::new(Setup {
+                chapter: 3,
+                mission: Flood,
+                ..Default::default()
+            });
+            for chapter in 4..=6 {
+                b.winner = Some((winner, WinReason::Objective));
+                let s = b.next_chapter().unwrap();
+                assert_eq!(s.chapter, chapter);
+                assert_eq!(save::parse_setup(&save::setup_text(&s)), Some(s));
+                if chapter == 4 {
+                    assert_eq!(s.mission, if winner == Heaven { Crown } else { Siege });
+                }
+                b = Battle::new(s);
+            }
+            b.winner = Some((winner, WinReason::Objective));
+            assert!(b.next_chapter().is_none());
+        }
+    }
+    #[test]
+    fn third_age_armies_complete_both_routes() {
+        for mission in [Siege, Crown] {
+            let mut setup = Setup {
+                chapter: 4,
+                mission,
+                ..Default::default()
+            };
+            for chapter in 4..=6 {
+                let mut b = Battle::new(setup);
+                let mut actions = vec![];
+                while b.winner.is_none() && actions.len() < 1500 {
+                    let a = ai::next_action(&b);
+                    assert!(save::apply(&mut b, a));
+                    actions.push(a);
+                }
+                assert!(b.winner.is_some());
+                assert_eq!(save::replay(setup, &actions).unwrap().winner, b.winner);
+                if chapter < 6 {
+                    setup = b.next_chapter().unwrap();
+                }
+            }
+        }
+    }
+    #[test]
+    fn siege_and_crown_objectives() {
+        let mut b = sample(Siege);
+        b.units.clear();
+        b.add_unit(Kind::Guard, Heaven, Hex::from_offset(10, 4));
+        assert_eq!(b.orders_winner(false), Some(Heaven));
+        let mut b = sample(Crown);
+        b.units.clear();
+        b.add_unit(Kind::Guard, Heaven, Hex::from_offset(4, 2));
+        assert_eq!(b.orders_winner(false), None);
+        b.add_unit(Kind::Guard, Heaven, Hex::from_offset(8, 2));
+        assert_eq!(b.orders_winner(false), Some(Heaven));
+    }
+    #[test]
     fn chapters_carry_defections_and_support() {
         let mut b = Battle::new(Setup {
             chapter: 1,
@@ -492,33 +618,5 @@ mod tests {
         assert_eq!(save::parse_setup(&save::setup_text(&s)), Some(s));
         s.draft[0] = 99;
         assert!(save::parse_setup(&save::setup_text(&s)).is_none());
-    }
-}
-
-impl Battle {
-    pub fn next_chapter(&self) -> Option<super::battle::Setup> {
-        let (winner, _) = self.winner?;
-        let mut s = self.setup;
-        (s.mission, s.front) = match s.chapter {
-            1 => (Rescue, super::battle::Front::BloodLakes),
-            2 => (Flood, super::battle::Front::Council),
-            _ => return None,
-        };
-        s.chapter += 1;
-        s.seed = s.seed.wrapping_mul(31).wrapping_add(7) % 100000;
-        s.carry.extra = [0; 2];
-        s.carry.extra[winner.index()] = 2;
-        s.renown[winner.index()] = s.renown[winner.index()].saturating_add(1);
-        for u in self.units.iter().filter(|u| u.kind.stats().hero) {
-            let i = u.kind.index();
-            if u.side != u.kind.native_side() {
-                s.carry.fallen |= 1 << i;
-            }
-            if u.alive() {
-                s.veterans |= 1 << i;
-            }
-            s.carry.wounds[i] = u.kind.stats().hp.saturating_sub(u.hp).saturating_sub(2).min(3);
-        }
-        Some(s)
     }
 }

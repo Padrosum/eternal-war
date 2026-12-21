@@ -55,6 +55,7 @@ pub const DONATE_URL: &str = "https://buymeacoffee.com/padrosum";
 
 #[derive(Resource)]
 pub struct MenuState {
+    pub editing: bool,
     shop: bool,
     preparing: bool,
     hover: Option<usize>,
@@ -65,8 +66,13 @@ pub struct MenuState {
 
 impl MenuState {
     pub fn new(setup: Setup) -> Self {
-        let preparing = std::env::var("EW_SHOT_SCREEN").as_deref() == Ok("setup") && std::env::var_os("EW_SHOT").is_some();
+        let shot = std::env::var("EW_SHOT_SCREEN")
+            .ok()
+            .filter(|_| std::env::var_os("EW_SHOT").is_some());
+        let editing = shot.as_deref() == Some("editor");
+        let preparing = editing || shot.as_deref() == Some("setup");
         MenuState {
+            editing,
             shop: false,
             preparing,
             hover: None,
@@ -93,6 +99,8 @@ pub struct MenuKey;
 pub struct MenuValue;
 #[derive(Component)]
 pub struct MenuLore;
+#[derive(Component)]
+pub struct EditorBar;
 #[derive(Component)]
 pub struct MenuArt;
 #[derive(Component)]
@@ -208,6 +216,22 @@ fn row_text(m: &MenuState, i: usize) -> Option<String> {
 }
 
 pub fn setup(mut commands: Commands, f: Res<Fonts>, assets: Res<AssetServer>) {
+    commands.spawn((
+        EditorBar,
+        Visibility::Hidden,
+        GlobalZIndex(15),
+        Text::new(""),
+        font(&f.bold, 17.),
+        TextColor(BONE),
+        BackgroundColor(crate::hud::NIGHT),
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(12.),
+            left: Val::Px(12.),
+            padding: UiRect::all(Val::Px(14.)),
+            ..default()
+        },
+    ));
     let full = || Node {
         position_type: PositionType::Absolute,
         width: Val::Percent(100.),
@@ -369,10 +393,41 @@ pub fn input(
     mut exit: MessageWriter<AppExit>,
     mut options: ResMut<crate::options::Options>,
 ) {
-    if keys.just_pressed(KeyCode::Digit2) && !m.shop {
+    if keys.just_pressed(KeyCode::KeyI) || (m.editing && keys.any_just_pressed([KeyCode::Escape, KeyCode::Enter])) {
+        m.editing = !m.editing;
+        m.preparing = true;
+        m.shop = false;
+        m.cursor = START;
+        if m.editing {
+            game.reset(m.setup, MODES[m.mode]);
+        }
+        return;
+    }
+    if m.editing {
+        if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right])
+            && let Some(h) = game.hover
+            && game.battle.throne() != Some(h)
+        {
+            let (x, y) = h.to_offset();
+            let tile = &mut m.setup.tiles[(y * 13 + x) as usize];
+            *tile = if mouse.just_pressed(MouseButton::Right) {
+                0
+            } else {
+                cycle(&[0, 1, 2, 4, 5, 6, 7], *tile, 1)
+            };
+            game.reset(m.setup, MODES[m.mode]);
+        }
+        return;
+    }
+    if keys.any_just_pressed([KeyCode::Digit2, KeyCode::Digit3]) && !m.shop {
+        let third = keys.just_pressed(KeyCode::Digit3);
         let s = Setup {
-            chapter: 1,
-            mission: crate::sim::orders::Mission::Gate,
+            chapter: if third { 4 } else { 1 },
+            mission: if third {
+                crate::sim::orders::Mission::Crown
+            } else {
+                crate::sim::orders::Mission::Gate
+            },
             front: Front::Garden,
             ..m.setup
         };
@@ -484,22 +539,6 @@ pub fn input(
         m.setup.fog = !m.setup.fog;
         changed = true;
     }
-    if keys.just_pressed(KeyCode::KeyI)
-        && let Some(h) = game.hover
-    {
-        let (x, y) = h.to_offset();
-        let i = (y * 13 + x) as usize;
-        if game.battle.throne() != Some(h) {
-            m.setup.tiles[i] = match m.setup.tiles[i] {
-                0 => 1,
-                1 => 2,
-                2 => 4,
-                7 => 0,
-                t => t + 1,
-            };
-            changed = true;
-        }
-    }
     if m.shop {
         for (i, key) in [
             KeyCode::Digit1,
@@ -541,6 +580,7 @@ pub fn input(
             && let Some(setup) = crate::sim::save::parse_setup(&s)
             && setup.carry == Default::default()
             && setup.region == 0
+            && !setup.morale
             && setup.veterans == 0
             && setup.chapter == 0
             && setup.renown == [0; 2]
@@ -648,7 +688,11 @@ pub fn input(
                 m.preparing = false;
                 m.shop = false;
                 m.cursor = ROW_BATTLE;
-                let mode = MODES[m.mode];
+                let mode = if m.setup.mission == crate::sim::orders::Mission::Oracle {
+                    Mode::Watch
+                } else {
+                    MODES[m.mode]
+                };
                 game.reset(m.setup, mode);
                 game.started = true;
                 *screen = Screen::Battle;
@@ -718,6 +762,27 @@ pub fn input(
     }
 }
 
+pub fn editor(m: Res<MenuState>, screen: Res<Screen>, game: Res<Game>, mut bar: Query<(&mut Visibility, &mut Text), With<EditorBar>>) {
+    let Ok((mut visibility, mut text)) = bar.single_mut() else { return };
+    let on = m.editing && *screen == Screen::Menu;
+    crate::hud::show(&mut visibility, on);
+    if on {
+        let terrain = game
+            .hover
+            .and_then(|h| game.battle.map.get(&h))
+            .map(|t| lang::terrain(*t))
+            .unwrap_or("—");
+        let help = lang::tr(
+            "Sol tık: zemin   Sağ tık: sıfırla   WASD / Q E: kamera   I: hazırlığa dön",
+            "Left: terrain   Right: reset   WASD / Q E: camera   I: return to setup",
+        );
+        let line = format!("{}    ·    {terrain}    ·    {help}", m.setup.mission.label(lang::en()));
+        if text.0 != line {
+            text.0 = line;
+        }
+    }
+}
+
 pub fn show(
     time: Res<Time>,
     m: Res<MenuState>,
@@ -729,7 +794,7 @@ pub fn show(
     mut texts: Query<(&mut Text, &mut TextColor, Has<MenuValue>), (Without<MenuLore>, Or<(With<MenuKey>, With<MenuValue>)>)>,
     mut lore: Query<&mut Text, With<MenuLore>>,
 ) {
-    let on = *screen == Screen::Menu;
+    let on = *screen == Screen::Menu && !m.editing;
     for mut v in &mut root {
         let want = if on { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {
@@ -795,10 +860,11 @@ pub fn show(
                 .into(),
                 ROW_DONATE => "buymeacoffee.com/padrosum".into(),
                 _ => format!(
-                    "K · {} {}       2 · {}       P · {}       T · {}",
+                    "K · {} {}       2 · {}       3 · {}       P · {}       T · {}",
                     lang::tr("Yuva", "Slot"),
                     crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed),
                     lang::tr("İkinci Çağ", "Second Age"),
+                    lang::tr("Üçüncü Çağ", "Third Age"),
                     lang::tr("Tekrar", "Replay"),
                     lang::tr("Ders", "Tutorial")
                 ),
@@ -822,10 +888,19 @@ pub fn show(
             crate::store::award_text(crate::store::awards())
         } else {
             lang::tr(
-                "M Görev   Y Haftalık   P Tekrar   J Ordu   I Harita",
-                "M Mission   Y Weekly   P Replay   J Army   I Map",
+                "M Görev   Y Haftalık   P Tekrar   J Ordu",
+                "M Mission   Y Weekly   P Replay   J Army",
             )
             .to_string()
+        };
+        let s = if m.preparing && !m.shop {
+            format!(
+                "{s}    I · {}    F6 / F7 · {}",
+                lang::tr("Editör", "Editor"),
+                lang::tr("Yaz / Oku", "Save / Load")
+            )
+        } else {
+            s
         };
         if t.0 != s {
             t.0 = s;

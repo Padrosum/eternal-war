@@ -12,6 +12,7 @@ use crate::sim::units::Side;
 use crate::{Game, Screen};
 
 pub enum Fx {
+    Breach(Vec3),
     /// Darbe alan birlik (dünya konumu `spawn` sırasında bulunur).
     Hit {
         unit: u32,
@@ -174,6 +175,27 @@ pub fn spawn(mut commands: Commands, time: Res<Time>, kit: Res<FxKit>, mut queue
     let find = |id: u32| views.iter().find(|(v, _)| v.id == id).map(|(v, t)| (v.side, t.translation()));
     for fx in std::mem::take(&mut queue.0) {
         match fx {
+            Fx::Breach(at) => {
+                for mat in [&kit.ash, &kit.shard] {
+                    burst(
+                        &mut commands,
+                        &mut r,
+                        at + Vec3::Y * 0.6,
+                        Burst {
+                            mesh: &kit.cube,
+                            mat,
+                            n: 18,
+                            speed: (1.4, 4.2),
+                            up: 1.3,
+                            life: (0.6, 1.5),
+                            grav: 7.5,
+                            drag: 0.9,
+                            size: (0.08, 0.28),
+                            flutter: 0.,
+                        },
+                    );
+                }
+            }
             Fx::Hit { unit, amount } => {
                 let Some((side, p)) = find(unit) else { continue };
                 let at = p + Vec3::Y * 0.7;
