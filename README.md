@@ -1,5 +1,22 @@
 # The Being One: Eternal War
 
+> **In English** — *The Being One: Eternal War* is a PS2-styled, hex-grid, turn-based
+> strategy game written in Rust (Bevy 0.20), with every model, texture and sound generated
+> from Blender scripts — no binary art is checked in. Command the Heavenly Host or
+> Lucifer's Rebellion in the First Age of the New Creation; battles resolve on a hex board
+> with a shared d6 pool, where terrain, commanders and siege lines all change how many dice
+> you get to roll. Releases ship as a Linux AppImage and a Windows installer, built by CI on
+> every tag, and include local multiplayer over LAN.
+>
+> - **Status:** v1.1.1 — the Second Age, with mission scenarios, a command-council screen and
+>   LAN duels. [Release notes (Turkish)](docs/surum-notlari/v1.1.0.md)
+> - **Roadmap:** [ROADMAP.md](ROADMAP.md) — what is done and what is next.
+> - **Download:** [Releases](https://github.com/Padrosum/eternal-war/releases)
+> - **Build from source:** `cargo build --release` (details in [Derleme](#derleme) below).
+> - **License:** GPL-3.0-or-later.
+>
+> **The rest of this README is in Turkish.**
+
 Yeni Yaratılış evreninde Michael'ın Göksel Ordusu'na veya Lucifer'ın İsyanı'na komuta et.
 Birinci Çağ'da göklerin hâkimiyeti için savaş, İkinci Çağ'da yükselen sulardan önce
 ordunu yüksek zemine çıkar. Savaşlar altıgen haritada sıra tabanlı oynanır.
