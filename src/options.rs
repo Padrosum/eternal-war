@@ -6,13 +6,20 @@ pub static SLOT: AtomicU8 = AtomicU8::new(1);
 #[derive(Resource)]
 pub struct Options {
     pub open: bool,
+    pub request_open: bool,
     pub values: [u8; 9],
     row: usize,
     pub cursor: Option<sim::hex::Hex>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { open: false, values: [4, 4, 0, 0, 1, 1, 0, 0, 0], row: 0, cursor: None }
+        Self {
+            open: false,
+            request_open: false,
+            values: [4, 4, 0, 0, 1, 1, 0, 0, 0],
+            row: 0,
+            cursor: None,
+        }
     }
 }
 const LIMIT: [u8; 9] = [5, 5, 2, 3, 3, 4, 2, 3, 3];
@@ -27,49 +34,99 @@ impl Options {
     pub fn en(&self) -> bool {
         self.values[6] == 1
     }
-    fn text(&self) -> String {
+    fn label(&self, i: usize) -> String {
         let labels = if self.en() {
-            ["Effects", "Music", "Fullscreen", "Window", "PS2 lines", "Speed", "Language", "Skill", "End turn"]
+            [
+                "Effects",
+                "Music",
+                "Fullscreen",
+                "Window",
+                "PS2 lines",
+                "Speed",
+                "Language",
+                "Skill",
+                "End turn",
+            ]
         } else {
-            ["Efekt", "Müzik", "Tam ekran", "Pencere", "PS2 satır", "Hız", "Dil", "Yetenek", "Tur sonu"]
+            [
+                "Efekt",
+                "Müzik",
+                "Tam ekran",
+                "Pencere",
+                "PS2 satır",
+                "Hız",
+                "Dil",
+                "Yetenek",
+                "Tur sonu",
+            ]
         };
-        let mut s = if self.en() { "SETTINGS   ·   ↑ ↓   ‹ ›   F2\n\n" } else { "AYARLAR   ·   ↑ ↓   ‹ ›   F2\n\n" }.to_string();
-        for (i, &v) in self.values.iter().enumerate() {
-            let value = match i {
-                0 | 1 => format!("{}%", v * 25),
-                2 => ["−", "+"][v as usize].into(),
-                3 => format!("{} × {}", SIZE[v as usize].0, SIZE[v as usize].1),
-                4 => [240, 300, 540][v as usize].to_string(),
-                5 => format!("{}×", 0.5 + 0.5 * v as f32),
-                6 => ["Türkçe", "English"][v as usize].into(),
-                7 => format!("{:?}", self.skill()).replace("Key", ""),
-                _ => format!("{:?}", self.end()).replace("Key", ""),
-            };
-            s.push_str(&format!("{}   {}    ‹ {} ›\n", if i == self.row { "◆" } else { "  " }, labels[i], value));
+        if i == 9 {
+            return if self.en() { "Back    ·    Esc" } else { "Geri    ·    Esc" }.into();
         }
-        s
+        let v = self.values[i];
+        let value = match i {
+            0 | 1 => format!("{}%", v * 25),
+            2 => ["−", "+"][v as usize].into(),
+            3 => format!("{} × {}", SIZE[v as usize].0, SIZE[v as usize].1),
+            4 => [240, 300, 540][v as usize].to_string(),
+            5 => format!("{}×", 0.5 + 0.5 * v as f32),
+            6 => ["Türkçe", "English"][v as usize].into(),
+            7 => format!("{:?}", self.skill()).replace("Key", ""),
+            _ => format!("{:?}", self.end()).replace("Key", ""),
+        };
+        format!("{}     ‹ {} ›", labels[i], value)
     }
 }
 #[derive(Component)]
 pub struct Panel;
+#[derive(Component)]
+pub struct Setting(usize);
 pub fn spawn(mut commands: Commands, fonts: Res<hud::Fonts>) {
-    commands.spawn((
-        Panel,
-        Text::new(""),
-        hud::font(&fonts.bold, 23.),
-        TextColor(hud::BONE),
-        BackgroundColor(Color::srgb(0.08, 0.045, 0.035)),
-        GlobalZIndex(80),
-        Visibility::Hidden,
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Percent(12.),
-            left: Val::Percent(32.),
-            width: Val::Px(460.),
-            padding: UiRect::all(Val::Px(32.)),
-            ..default()
-        },
-    ));
+    commands
+        .spawn((
+            Panel,
+            BackgroundColor(hud::NIGHT),
+            GlobalZIndex(80),
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.),
+                height: Val::Percent(100.),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Text::new("AYARLAR"),
+                Hint("AYARLAR".into()),
+                hud::font(&fonts.display, 38.),
+                TextColor(board::HEAVEN_GOLD),
+                Node {
+                    margin: UiRect::bottom(Val::Px(22.)),
+                    ..default()
+                },
+            ));
+            for i in 0..=9 {
+                p.spawn((
+                    Setting(i),
+                    bevy::ui::RelativeCursorPosition::default(),
+                    Text::new(""),
+                    hud::font(&fonts.bold, 19.),
+                    TextColor(hud::BONE),
+                    BackgroundColor(Color::NONE),
+                    BorderColor::all(Color::NONE),
+                    Node {
+                        width: Val::Px(420.),
+                        padding: UiRect::axes(Val::Px(20.), Val::Px(8.)),
+                        border: UiRect::left(Val::Px(3.)),
+                        ..default()
+                    },
+                ));
+            }
+        });
 }
 pub fn controls(
     mut o: ResMut<Options>,
@@ -80,7 +137,14 @@ pub fn controls(
     mut game: ResMut<Game>,
     mut windows: Query<&mut Window>,
     mut clock: ResMut<Time<Virtual>>,
-    mut panel: Query<(&mut Text, &mut Visibility), With<Panel>>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut settings: Query<(
+        &Setting,
+        &bevy::ui::RelativeCursorPosition,
+        &mut Text,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
     mut init: Local<bool>,
 ) {
     use GamepadButton::*;
@@ -136,7 +200,29 @@ pub fn controls(
         }
     }
     let old = (o.open, o.row, o.values);
-    if keys.just_pressed(F2) || (o.open && keys.just_pressed(Escape)) {
+    if o.open && mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
+        for (setting, pos, ..) in &settings {
+            if pos.cursor_over() {
+                if setting.0 == 9 {
+                    keys.press(Escape);
+                    keys.release(Escape);
+                } else {
+                    o.row = setting.0;
+                    let k = if mouse.just_pressed(MouseButton::Left) {
+                        ArrowRight
+                    } else {
+                        ArrowLeft
+                    };
+                    keys.press(k);
+                    keys.release(k);
+                }
+                mouse.clear_just_pressed(MouseButton::Left);
+                mouse.clear_just_pressed(MouseButton::Right);
+                break;
+            }
+        }
+    }
+    if std::mem::take(&mut o.request_open) || keys.just_pressed(F2) || (o.open && keys.just_pressed(Escape)) {
         o.open = !o.open;
         keys.clear_just_pressed(Escape);
     }
@@ -156,14 +242,23 @@ pub fn controls(
             }
             let _ = std::fs::write(p, o.values.map(|v| v.to_string()).join(" "));
         }
-        if let Ok((mut t, mut vis)) = panel.single_mut() {
+        if let Ok(mut vis) = panel.single_mut() {
             *vis = if o.open { Visibility::Visible } else { Visibility::Hidden };
-            t.0 = o.text();
+        }
+        for (setting, _, mut text, mut bg, mut border) in &mut settings {
+            let active = setting.0 == o.row;
+            text.0 = o.label(setting.0);
+            bg.0 = if active { Color::srgb(0.26, 0.065, 0.036) } else { Color::NONE };
+            *border = BorderColor::all(if active { board::HEAVEN_GOLD } else { Color::NONE });
         }
         if !store::disabled()
             && let Ok(mut w) = windows.single_mut()
         {
-            let mode = if o.values[2] == 1 { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+            let mode = if o.values[2] == 1 {
+                WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+            } else {
+                WindowMode::Windowed
+            };
             if w.mode != mode {
                 w.mode = mode;
             }
@@ -199,6 +294,7 @@ pub fn hints(mut labels: Query<(&Hint, &mut Text)>) {
         let tr = hint.0.as_str();
         let s = if lang::en() {
             match tr {
+                "AYARLAR" => "SETTINGS",
                 lang::AGE => "First Age · Rebellion in Heaven",
                 lang::CAMPAIGN => "FIRST AGE CAMPAIGN",
                 "Sol tık" => "Left click",

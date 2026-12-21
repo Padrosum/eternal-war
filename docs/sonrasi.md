@@ -1,6 +1,6 @@
 # Görevler ve İkinci Çağ
 
-Ana menüde **M** ile görev seç, **Tek Savaş** satırında Enter'a bas. Aşağıdaki hedefler Göksel Ordu için. İsyan karşı hedefi oynar. Özel görevlerde taht ve komutan kuralı devre dışı. Karşı orduyu tamamen yok etmek de zafer getirir. Sonsuz dalgada yeni düşmanlar gelmeye devam eder.
+Ana menüde **M** ile görev seç, **Savaş başlat** satırında Enter'a bas. Aşağıdaki hedefler Göksel Ordu için. İsyan karşı hedefi oynar. Özel görevlerde taht ve komutan kuralı devre dışı. Karşı orduyu tamamen yok etmek de zafer getirir. Sonsuz dalgada yeni düşmanlar gelmeye devam eder.
 
 | Görev | Kazanmak için |
 |---|---|

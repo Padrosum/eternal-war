@@ -1,7 +1,4 @@
-//! Arayüz, Infernal Till'in "kömür defteri" dilinde: köşelerde kömür tahta
-//! levhalar, altta demir çerçeveli portreli parşömen birlik fişi, tuş başlıklı
-//! ipuçları, birliklerin üstünde ad ve can taşıyan kömür çipler. Levhasız yazı
-//! (karar, duyuru) gölgelidir. Altın Göksel Ordu, kan isyan ve tehdit.
+//! Kızıl Ufuk: tur ve hedef üstte, birlik, günlük ve emirler alt şeritte.
 //! Görseller `assets/ui/` (tools/ui.py üretir).
 
 use std::collections::HashMap;
@@ -28,9 +25,8 @@ pub const INK: Color = Color::srgb(0.165, 0.09, 0.063);
 pub const DIM: Color = Color::srgb(0.70, 0.64, 0.55);
 /// Tehdit, kömür zeminde.
 pub const BLOOD: Color = Color::srgb(1.0, 0.353, 0.235);
-/// Parşömende taraf rengi: koyu altın ve koyu kan.
-const GOLD_INK: Color = Color::srgb(0.40, 0.25, 0.02);
-const BLOOD_INK: Color = Color::srgb(0.51, 0.086, 0.063);
+pub const NIGHT: Color = Color::srgba(0.055, 0.022, 0.025, 0.95);
+pub const RIM: Color = Color::srgb(0.65, 0.29, 0.15);
 pub const SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.75);
 
 #[derive(Resource)]
@@ -43,7 +39,6 @@ pub struct Fonts {
 /// Arayüz dokuları ve portreler.
 #[derive(Resource)]
 pub struct Art {
-    pub plank: Handle<Image>,
     pub card: Handle<Image>,
     pub chip: Handle<Image>,
     pub parchment: Handle<Image>,
@@ -218,13 +213,15 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         regular: assets.load("fonts/NotoSans-Regular.ttf"),
     };
     let art = Art {
-        plank: img("plank"),
         card: img("card"),
         chip: img("chip"),
         parchment: img("parchment"),
         keycap: img("keycap"),
         ember: img("ember"),
-        portraits: Kind::ALL.iter().map(|k| (k.model(), img(&format!("portrait_{}", k.model())))).collect(),
+        portraits: Kind::ALL
+            .iter()
+            .map(|k| (k.model(), img(&format!("portrait_{}", k.model()))))
+            .collect(),
     };
     let f = &fonts;
     let abs = |l: Option<f32>, r: Option<f32>, t: Option<f32>, b: Option<f32>| Node {
@@ -266,20 +263,32 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ))
         .with_children(|root| {
             // üst levha
-            root.spawn(plank(Node {
-                column_gap: Val::Px(18.0),
-                align_items: AlignItems::Center,
-                ..abs(Some(16.0), None, Some(14.0), None)
-            }))
+            root.spawn((
+                plank(Node {
+                    border: UiRect::bottom(Val::Px(2.)),
+                    max_width: Val::Percent(62.),
+                    column_gap: Val::Px(18.0),
+                    align_items: AlignItems::Center,
+                    ..abs(Some(16.0), None, Some(14.0), None)
+                }),
+                BackgroundColor(NIGHT),
+                BorderColor::all(RIM),
+            ))
             .with_children(|p| {
-                p.spawn(bg(&art.plank, 14.0));
                 p.spawn((Text::new(""), font(&f.display, 24.0), TextColor(BONE), TopRound));
                 p.spawn((Text::new(""), font(&f.bold, 20.0), TextColor(HEAVEN_GOLD), TopSide));
                 p.spawn((Text::new(""), font(&f.regular, 17.0), TextColor(DIM), TopFront));
                 p.spawn((Text::new(""), font(&f.bold, 17.0), TextColor(BLOOD), TopMoon));
             });
             // tuş ipuçları
-            root.spawn(abs(None, Some(16.0), Some(16.0), None)).with_children(|p| {
+            root.spawn((
+                Node {
+                    padding: UiRect::axes(Val::Px(12.), Val::Px(8.)),
+                    ..abs(None, Some(16.0), Some(14.0), None)
+                },
+                BackgroundColor(NIGHT),
+            ))
+            .with_children(|p| {
                 hint_rows(
                     p,
                     &art,
@@ -291,63 +300,72 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     AlignItems::End,
                 );
             });
-            // birlik fişi: parşömen, solda demir çerçeveli portre
             root.spawn((
                 Node {
-                    column_gap: Val::Px(14.0),
-                    align_items: AlignItems::Start,
-                    width: Val::Px(480.0),
-                    padding: UiRect::new(Val::Px(16.0), Val::Px(22.0), Val::Px(16.0), Val::Px(18.0)),
-                    ..abs(Some(16.0), None, None, Some(16.0))
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    padding: UiRect::axes(Val::Px(24.), Val::Px(12.)),
+                    border: UiRect::top(Val::Px(2.)),
+                    column_gap: Val::Px(22.),
+                    ..abs(Some(0.), Some(0.), None, Some(0.))
                 },
-                CardBox,
+                BackgroundColor(NIGHT),
+                BorderColor::all(RIM),
             ))
-            .with_children(|p| {
-                p.spawn(bg(&art.parchment, 14.0));
-                p.spawn((
+            .with_children(|root| {
+                root.spawn((
                     Node {
-                        width: Val::Px(104.0),
-                        height: Val::Px(104.0),
-                        flex_shrink: 0.0,
+                        column_gap: Val::Px(14.0),
+                        align_items: AlignItems::Start,
+                        width: Val::Percent(46.),
                         ..default()
                     },
-                    ImageNode::new(Handle::default()),
-                    CardPortrait,
-                ));
-                p.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(3.0),
-                    flex_grow: 1.0,
-                    flex_shrink: 1.0,
-                    ..default()
-                })
-                .with_children(|c| {
-                    c.spawn((Text::new(""), font(&f.display, 24.0), TextColor(INK), CardTitle));
-                    c.spawn((Text::new(""), font(&f.bold, 14.0), TextColor(INK), CardSub));
-                    c.spawn((Text::new(""), font(&f.regular, 15.0), TextColor(INK), CardBody));
-                });
-            });
-            // günlük ve turu bitir
-            root.spawn(Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(8.0),
-                align_items: AlignItems::End,
-                ..abs(None, Some(16.0), None, Some(16.0))
-            })
-            .with_children(|p| {
-                p.spawn((plank(row(10.0)), RelativeCursorPosition::default(), EndTurnButton))
-                    .with_children(|b| {
-                        b.spawn(bg(&art.card, 14.0));
-                        b.spawn(keycap(&art, f, "Boşluk"));
-                        b.spawn((Text::new("TURU BİTİR"), font(&f.bold, 18.0), TextColor(BONE), EndTurnText));
+                    CardBox,
+                ))
+                .with_children(|p| {
+                    p.spawn((
+                        Node {
+                            width: Val::Px(82.0),
+                            height: Val::Px(82.0),
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
+                        ImageNode::new(Handle::default()),
+                        CardPortrait,
+                    ));
+                    p.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(3.0),
+                        flex_grow: 1.0,
+                        flex_shrink: 1.0,
+                        ..default()
+                    })
+                    .with_children(|c| {
+                        c.spawn((Text::new(""), font(&f.display, 24.0), TextColor(INK), CardTitle));
+                        c.spawn((Text::new(""), font(&f.bold, 14.0), TextColor(INK), CardSub));
+                        c.spawn((Text::new(""), font(&f.regular, 15.0), TextColor(INK), CardBody));
                     });
-                p.spawn(plank(Node {
-                    width: Val::Px(420.0),
-                    ..default()
-                }))
+                });
+                root.spawn((
+                    Text::new(""),
+                    font(&f.regular, 15.),
+                    TextColor(BONE),
+                    LogText,
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: Val::Px(0.),
+                        ..default()
+                    },
+                ));
+                root.spawn((
+                    plank(row(10.0)),
+                    BackgroundColor(Color::srgb(0.36, 0.075, 0.04)),
+                    RelativeCursorPosition::default(),
+                    EndTurnButton,
+                ))
                 .with_children(|b| {
-                    b.spawn(bg(&art.plank, 14.0));
-                    b.spawn((Text::new(""), font(&f.regular, 14.0), TextColor(BONE), LogText));
+                    b.spawn(keycap(&art, f, "Enter"));
+                    b.spawn((Text::new("TURU BİTİR"), font(&f.bold, 18.0), TextColor(BONE), EndTurnText));
                 });
             });
             // zar dökümü: iki levha zarların üstünde, karar ortada
@@ -442,13 +460,6 @@ fn roll_line(r: &Roll, title: &str, verb: &str) -> String {
     format!("{title}: {} zar, {}+ » {} {verb}{mods}", r.dice.len(), r.need, r.successes())
 }
 
-fn ink_of(s: Side) -> Color {
-    match s {
-        Side::Heaven => GOLD_INK,
-        Side::Rebel => BLOOD_INK,
-    }
-}
-
 type TextQ<'w, 's, T> = Query<'w, 's, (&'static mut Text, &'static mut TextColor), With<T>>;
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -468,9 +479,12 @@ pub fn update(
         TextQ<CardBody>,
         TextQ<LogText>,
     )>,
-    mut card_box: Query<&mut Visibility, (With<CardBox>, Without<HudRoot>)>,
+    mut card_box: Query<&mut Node, (With<CardBox>, Without<HudRoot>)>,
     mut portrait: Query<(&mut ImageNode, &mut Node), (With<CardPortrait>, Without<CardBox>, Without<HudRoot>)>,
-    mut end_btn: Query<(&mut Visibility, &RelativeCursorPosition), (With<EndTurnButton>, Without<HudRoot>, Without<CardBox>, Without<CardPortrait>)>,
+    mut end_btn: Query<
+        (&mut Visibility, &RelativeCursorPosition),
+        (With<EndTurnButton>, Without<HudRoot>, Without<CardBox>, Without<CardPortrait>),
+    >,
 ) {
     let on = *screen == Screen::Battle;
     for mut v in &mut root {
@@ -542,7 +556,11 @@ pub fn update(
             s.atk,
             s.def,
             b.move_points(u),
-            if s.range > 1 { format!(" · Menzil {}", s.range) } else { String::new() }
+            if s.range > 1 {
+                format!(" · Menzil {}", s.range)
+            } else {
+                String::new()
+            }
         );
         if crate::sim::battle::Carry::has(b.setup.veterans, u.kind) {
             body.push_str("\nGazi · +1 saldırı");
@@ -617,11 +635,11 @@ pub fn update(
             }
         }
         let sub = format!("{} · {}", lang::side(u.side), lang::epithet(u.kind));
-        (lang::unit_title(b, u.kind).to_string(), ink_of(u.side), sub, body, Some(u.kind))
+        (lang::unit_title(b, u.kind).to_string(), side_text(u.side), sub, body, Some(u.kind))
     } else if let Some(t) = game.hover.and_then(|h| b.map.get(&h)) {
         (
             lang::terrain(*t).to_string(),
-            INK,
+            HEAVEN_GOLD,
             lang::tr("Zemin", "Terrain").to_string(),
             lang::terrain_rule(*t).to_string(),
             None,
@@ -631,10 +649,10 @@ pub fn update(
     };
     let show_card = !title.is_empty();
     put(&mut texts.p4(), title, title_c);
-    put(&mut texts.p5(), sub, INK);
-    put(&mut texts.p6(), body, INK);
-    for mut v in &mut card_box {
-        show(&mut v, show_card);
+    put(&mut texts.p5(), sub, DIM);
+    put(&mut texts.p6(), body, BONE);
+    for mut node in &mut card_box {
+        node.display = if show_card { Display::Flex } else { Display::None };
     }
     for (mut img, mut node) in &mut portrait {
         let d = if face.is_some() { Display::Flex } else { Display::None };
@@ -693,9 +711,16 @@ pub fn verdict(
     // zar kararı
     let verdict = match dice.exchange() {
         Some((ex, _, _)) if dice.settled() => {
-            let counter = if dice.stage == 1 { lang::tr("KARŞILIK · ", "COUNTER · ") } else { "" };
+            let counter = if dice.stage == 1 {
+                lang::tr("KARŞILIK · ", "COUNTER · ")
+            } else {
+                ""
+            };
             if ex.killed {
-                (localized!("{counter}{} HASAR · DÜŞTÜ", "{counter}{} DAMAGE · FELL", ex.damage), BLOOD)
+                (
+                    localized!("{counter}{} HASAR · DÜŞTÜ", "{counter}{} DAMAGE · FELL", ex.damage),
+                    BLOOD,
+                )
             } else if ex.damage > 0 {
                 (localized!("{counter}{} HASAR", "{counter}{} DAMAGE", ex.damage), BONE)
             } else {

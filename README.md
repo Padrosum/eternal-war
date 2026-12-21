@@ -55,7 +55,7 @@ saldırı zarı atar.
 
 ### Dokuz yeni tek savaş seçeneği
 
-Menüde **M** ile görevi seçip **Tek Savaş** satırında **Enter**'a bas.
+**Tek savaş** ile hazırlığa gir. Aynı ekranda iki oyuncu için **Düello** seç. **M** ile görevi değiştir, **Savaş başlat** satırında **Enter**'a bas. **Esc** ana menüye döner. Ayarlarda sol ve sağ tık değerleri ileri ve geri değiştirir.
 Sadakat, Son Direniş, Suikast, Refakat, Mühürler, Tahliye, Geçit, Tufan
 ve Sonsuz Dalga arasından seçim yapabilirsin. Özel görevlerde taht ve
 komutanın düşmesiyle ilgili klasik zafer kuralları devre dışı kalır.
@@ -129,12 +129,12 @@ bölgesinden gelen ikincisi):
 | Asmodeus | öfke | Canı yarıya inince +2 saldırı zarı |
 | Astaroth | bilgi | Hedefi 1 eksik savunma zarı atar |
 
-Menüdeki **Yeni Yaratılış** ekranında Karakterler sekmesi her karakterin
+Menüde **Kitap** ile açılan Yeni Yaratılış ekranında Karakterler sekmesi her karakterin
 geçmişini ve oyundaki yerini, Çağlar sekmesi Yeni Yaratılış metnini gösterir.
 
 ## Birinci Çağ seferi
 
-Menüde **SEFERE BAŞLA**: her seferde göklerin haritası baştan üretilir (8–10
+Menüde **Sefer**: her seferde göklerin haritası baştan üretilir (8–10
 bölge, kıyıları bulut boşluğuna açılan düzensiz kıtalar). Batıda Göksel Taht,
 doğuda Kara Taç; her bölgenin arazisi (bahçe, meclis, kan gölü, gölge) o
 bölgedeki savaşın haritasını belirler.

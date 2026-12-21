@@ -72,12 +72,13 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
             },
             Visibility::Hidden,
             SeferRoot,
+            BackgroundColor(crate::hud::NIGHT.with_alpha(1.)),
             GlobalZIndex(10),
         ))
         .with_children(|root| {
-            root.spawn(bg(&art.card, 14.0));
             // bilgi levhası
-            root.spawn(Node {
+            root.spawn((Node {
+                border: UiRect::right(Val::Px(2.)),
                 width: Val::Px(390.0),
                 height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
@@ -85,12 +86,12 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>, mut image
                 row_gap: Val::Px(8.0),
                 flex_shrink: 0.0,
                 ..default()
-            })
+            }, BorderColor::all(crate::hud::RIM), BackgroundColor(Color::srgb(0.095,0.033,0.029))))
             .with_children(|p| {
                 p.spawn((
                     Text::new(lang::CAMPAIGN),
                     crate::options::Hint(lang::CAMPAIGN.into()),
-                    font(&f.display, 28.0),
+                    font(&f.display, 30.0),
                     TextColor(HEAVEN_GOLD),
                     shadow(),
                 ));
