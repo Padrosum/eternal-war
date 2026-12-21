@@ -231,7 +231,7 @@ fn main() {
     store::init();
     let shot_screen = std::env::var("EW_SHOT_SCREEN").ok();
     let mut screen = match (shot_mode, shot_screen.as_deref()) {
-        (true, Some("menu")) | (false, _) => Screen::Menu,
+        (true, Some("menu" | "setup")) | (false, _) => Screen::Menu,
         (true, Some("sefer")) => Screen::Campaign,
         (true, Some("kitap")) => Screen::Lore,
         _ => Screen::Battle,

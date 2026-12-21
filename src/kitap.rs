@@ -116,10 +116,10 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
             },
             Visibility::Hidden,
             KitapRoot,
+            BackgroundColor(crate::hud::NIGHT.with_alpha(1.)),
             GlobalZIndex(10),
         ))
         .with_children(|root| {
-            root.spawn(bg(&art.plank, 14.0));
             // başlık ve sekmeler
             root.spawn(Node { align_items: AlignItems::End, column_gap: Val::Px(28.0), ..default() }).with_children(|h| {
                 h.spawn((Text::new("YENİ YARATILIŞ"), font(&f.display, 34.0), TextColor(HEAVEN_GOLD), shadow()));
@@ -142,14 +142,14 @@ pub fn setup(mut commands: Commands, fonts: Res<Fonts>, art: Res<Art>) {
             });
             // gövde: liste ve sayfa
             root.spawn(Node { flex_grow: 1.0, column_gap: Val::Px(22.0), min_height: Val::Px(0.0), ..default() }).with_children(|b| {
-                b.spawn(Node {
-                    width: Val::Px(330.0),
+                b.spawn((Node {
+                    border: UiRect::top(Val::Px(2.)),
+                    width: Val::Px(310.0),
                     flex_shrink: 0.0,
                     padding: UiRect::all(Val::Px(14.0)),
                     ..default()
-                })
+                },BorderColor::all(crate::hud::RIM),BackgroundColor(Color::srgb(0.095,0.033,0.029))))
                 .with_children(|l| {
-                    l.spawn(bg(&art.card, 14.0));
                     l.spawn((
                         Node {
                             flex_direction: FlexDirection::Column,
