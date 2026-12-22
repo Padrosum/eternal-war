@@ -6,7 +6,7 @@ olduğunu gösterir; sıralama değişebilir, her sürüm oynanabilir kalır.
 
 ## 21 Aralık 2026 · Kızıl Ufuk sonrası geliştirme
 
-Başlıklar planlanan sürümleri gösterir. GitHub sürümü hâlâ v1.1.1. [Oynanış ve deneme kılavuzu](docs/ucuncu-cag.md).
+Tablodaki aşamalar v1.2.0'da bir araya geldi. [Oynanış ve deneme kılavuzu](docs/ucuncu-cag.md).
 
 | Aşama | Yerel oynanabilir kapsam | Kalan deneme ve genişletme |
 |---|---|---|
