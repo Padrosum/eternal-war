@@ -292,7 +292,7 @@ impl Battle {
         if self.winner.is_some() || u.side != self.active || u.attacked || d.side != Heaven || d.kind.stats().ability != Ability::Doubt {
             return false;
         }
-        let tempt = u.kind == Kind::Lucifer;
+        let tempt = u.kind == self.setup.rebel_leader();
         let distance = u.hex.distance(d.hex);
         if tempt {
             if !self.visible(u.side, d) || distance > 4 || self.used {
@@ -336,10 +336,10 @@ impl Battle {
             return 0;
         }
         let veteran = Carry::has(self.setup.veterans, u.kind);
-        if self.setup.renown[u.side.index()] >= 5 && u.kind.is_leader() {
+        if self.setup.renown[u.side.index()] >= 5 && self.setup.is_leader(u.kind) {
             return 3;
         }
-        if u.kind.is_leader() { 1 + u8::from(veteran) } else { u8::from(veteran) }
+        if self.setup.is_leader(u.kind) { 1 + u8::from(veteran) } else { u8::from(veteran) }
     }
     pub fn flies(&self, u: &Unit) -> bool {
         self.setup.mission != Classic && matches!(u.kind, Kind::Seraph | Kind::EyeBeast)
@@ -567,6 +567,24 @@ mod tests {
         assert_eq!(b.orders_winner(false), None);
         b.add_unit(Kind::Guard, Heaven, Hex::from_offset(8, 2));
         assert_eq!(b.orders_winner(false), Some(Heaven));
+    }
+    #[test]
+    fn age_rosters_and_legacy_replays() {
+        use Kind::*;
+        for (chapter, mission, leader, angel, ally) in [(1, Gate, Semyaza, Raphael, Satan), (3, Flood, Semyaza, Raphael, Satan), (4, Crown, Baal, Uriel, Mammon)] {
+            let mut s = Setup { chapter, mission, ..Default::default() };
+            s.carry.fallen = (1 << Semyaza.index()) | (1 << Azazel.index());
+            let b = Battle::new(s);
+            assert!(b.alive(Heaven).any(|u| u.kind == angel));
+            assert!(b.alive(Rebel).any(|u| u.kind == ally));
+            assert_eq!(b.alive(Rebel).filter(|u| s.is_leader(u.kind)).map(|u| u.kind).collect::<Vec<_>>(), [leader]);
+            assert_eq!(b.alive(Rebel).any(|u| u.kind == Azazel), chapter < 4);
+            assert!(!b.units.iter().any(|u| u.kind == Lucifer || (chapter >= 4 && u.kind == Semyaza)));
+            let text = save::setup_text(&s);
+            assert_eq!(save::parse_setup(&text), Some(s));
+            let old = save::parse_setup(&text.replace(" 998", "")).unwrap();
+            assert!(Battle::new(old).alive(Rebel).any(|u| u.kind == Lucifer));
+        }
     }
     #[test]
     fn chapters_carry_defections_and_support() {

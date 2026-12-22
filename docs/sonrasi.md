@@ -24,7 +24,7 @@ Sefer haritasında **U** ile Muhafız (savunma), Yargıç (saldırı) ve Başkom
 
 Her zafer 1 XP getirir. 2 XP'de protez ve lanetli balta, 3 XP'de lidere saldırı zarı, 5 XP'de seçili lider yoluna üçüncü kademe açılır. **Tab** ile komutan kartlarını gez, **U** ile o komutana ayrı yol seç, **I** ile teçhizat değiştir ve **Enter** ile kapat. İlk galibiyetten sonra kutsal kılıç +1 saldırı verir. Lanetli balta +2 saldırı karşılığında savunmayı bir düşürür. Protez yaralı kahramana iki hareket kazandırır. Her komutanın tek yuvası vardır.
 
-**2** ile seferin son ekranından İkinci Çağ'a geç. Eski yaralar, gaziler, saf değiştirenler ve meclis kararları taşınır. Doğrudan menüden 2 ile başlamak da mümkün. Gözcüler'de batı kapısını savun, Nephilim'de yaralıları kurtar, Tufan'da tepeyi tut. Bölüm bitince Enter'a bas. Kazanan sonraki savaşa iki takviye ile gelir. İnsanlar, devler ve Gözcüler eski birliklerin yeni çağdaki karşılıkları. Devler dört ek can ve iki ek saldırı zarı kazanır. Gözcüler su içindeki hedeflere iki ek zar atar.
+**2** ile seferin son ekranından İkinci Çağ'a geç. Eski yaralar, gaziler, saf değiştirenler ve meclis kararları taşınır. Tek savaş hazırlığındaki İkinci Çağ kartıyla (veya 2) da başlayabilirsin. Gözcüler'de batı kapısını savun, Nephilim'de yaralıları kurtar, Tufan'da tepeyi tut. Bölüm bitince Enter'a bas. Kazanan sonraki savaşa iki takviye ile gelir. İnsanlar, devler ve Gözcüler eski birliklerin yeni çağdaki karşılıkları. Devler dört ek can ve iki ek saldırı zarı kazanır. Gözcüler su içindeki hedeflere iki ek zar atar.
 
 ## Özel savaş ve tekrar
 

@@ -52,7 +52,10 @@ pub fn setup_text(s: &Setup) -> String {
     for n in s.draft {
         out.push_str(&format!(" {n}"));
     }
-    // Karolar 1..935, teçhizat 1000+; eski tekrarlar moral kuralını kullanmaz.
+    // Karolar 1..935, teçhizat 1000+. Eski tekrarların birlik kimliklerini koru.
+    if s.second_age() && !s.legacy_roster {
+        out.push_str(" 998");
+    }
     if s.morale {
         out.push_str(" 999");
     }
@@ -71,7 +74,7 @@ pub fn setup_text(s: &Setup) -> String {
 
 pub fn parse_setup(t: &str) -> Option<Setup> {
     let v: Vec<u64> = t.split_whitespace().map(|x| x.parse().ok()).collect::<Option<_>>()?;
-    if v.len() != 14 + Kind::COUNT && !(30 + Kind::COUNT..=148 + 2 * Kind::COUNT).contains(&v.len()) {
+    if v.len() != 14 + Kind::COUNT && !(30 + Kind::COUNT..=149 + 2 * Kind::COUNT).contains(&v.len()) {
         return None;
     }
     let mut wounds = [0u8; Kind::COUNT];
@@ -84,11 +87,16 @@ pub fn parse_setup(t: &str) -> Option<Setup> {
     let mut draft = [0; 8];
     let mut tiles = [0; 117];
     let mut morale = false;
+    let mut age_roster = false;
     if v.len() > i + 3 {
         for (n, value) in draft.iter_mut().zip(&v[i + 11..]) {
             *n = u8::try_from(*value).ok()?;
         }
         for code in &v[i + 19..] {
+            if *code == 998 {
+                age_roster = true;
+                continue;
+            }
             if *code == 999 {
                 morale = true;
                 continue;
@@ -107,7 +115,8 @@ pub fn parse_setup(t: &str) -> Option<Setup> {
         }
     }
     let val = |k: usize| v.get(i + k).copied().unwrap_or_default();
-    let s = Setup {
+    let mut s = Setup {
+        legacy_roster: false,
         morale,
         schools,
         gear,
@@ -136,6 +145,7 @@ pub fn parse_setup(t: &str) -> Option<Setup> {
         },
         lords: v[10] as u8,
     };
+    s.legacy_roster = s.second_age() && !age_roster;
     (s.budget(0) >= 0 && s.budget(1) >= 0).then_some(s)
 }
 

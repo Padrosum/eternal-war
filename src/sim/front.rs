@@ -177,25 +177,55 @@ pub const LORD_COST: usize = 2;
 const HEAVEN_LINE: [Kind; 4] = [Kind::Guard, Kind::Archer, Kind::Sentinel, Kind::Seraph];
 const REBEL_LINE: [Kind; 6] = [Kind::RedDemon, Kind::Imp, Kind::Hooded, Kind::Fallen, Kind::EyeBeast, Kind::Imp];
 
+impl super::battle::Setup {
+    pub fn rebel_leader(&self) -> Kind {
+        if self.legacy_roster || !self.second_age() {
+            Kind::Lucifer
+        } else if self.chapter >= 4 {
+            Kind::Baal
+        } else {
+            Kind::Semyaza
+        }
+    }
+
+    pub fn is_leader(&self, kind: Kind) -> bool {
+        kind == Kind::Michael || kind == self.rebel_leader()
+    }
+}
+
 pub fn deploy(b: &mut Battle) {
     let n = regulars(b.setup.size);
     let carry = b.setup.carry;
     let here = |k: &Kind| !Carry::has(carry.absent, *k);
-    let mut heaven: Vec<Kind> = heroes(b.setup.front)
+    let leader = b.setup.rebel_leader();
+    let (angels, allies, ranks): (&[Kind], Vec<Kind>, &[Kind]) = match leader {
+        Kind::Semyaza => (
+            &[Kind::Michael, Kind::Raphael, Kind::Azazel],
+            vec![Kind::Satan],
+            &[Kind::RedDemon, Kind::Fallen, Kind::Hooded, Kind::Fallen],
+        ),
+        Kind::Baal => (
+            &[Kind::Michael, Kind::Gabriel, Kind::Uriel],
+            vec![Kind::Mammon, Kind::Astaroth],
+            &[Kind::Imp, Kind::RedDemon, Kind::Imp, Kind::EyeBeast],
+        ),
+        _ => (heroes(b.setup.front), lords(&b.setup), &REBEL_LINE),
+    };
+    let mut heaven: Vec<Kind> = angels
         .iter()
         .copied()
         .filter(|k| here(k) && !Carry::has(carry.fallen, *k))
         .collect();
     heaven.extend((0..n + carry.extra[0] as usize).map(|i| HEAVEN_LINE[i % HEAVEN_LINE.len()]));
-    // isyanın tek komutanı Lucifer; az komutanını sayıyla kapatır. Seferde
-    // isyana geçmiş melekler (Azazel, Semyaza) her cephede onun yanındadır.
-    // Cehennem efendileri her biri iki düz birliğin yerini alır.
-    let mut rebel = vec![Kind::Lucifer];
-    rebel.extend(Kind::ALL.iter().copied().filter(|k| Carry::has(carry.fallen, *k) && here(k)));
-    let lords: Vec<Kind> = lords(&b.setup).into_iter().filter(here).collect();
+    // Yalnız bu çağda sahneye çıkan düşmüş melekleri getir; lideri iki kez ekleme.
+    let mut rebel = vec![leader];
+    rebel.extend(Kind::ALL.iter().copied().filter(|k| {
+        *k != leader && (leader == Kind::Lucifer || angels.contains(k)) && Carry::has(carry.fallen, *k) && here(k)
+    }));
+    let lords: Vec<Kind> = allies.into_iter().filter(here).collect();
     let line = (n + rebel_extra(b.setup.front) + carry.extra[1] as usize).saturating_sub(lords.len() * LORD_COST);
     rebel.extend(lords);
-    rebel.extend((0..line).map(|i| REBEL_LINE[i % REBEL_LINE.len()]));
+    rebel.extend((0..line).map(|i| ranks[i % ranks.len()]));
     if b.setup.chapter >= 4 {
         for k in &mut heaven {
             *k = match *k {
@@ -245,7 +275,7 @@ pub fn deploy(b: &mut Battle) {
         }
         // komutan en arka sütunun ortasında
         let back = Hex::from_offset(if side == Side::Heaven { 0 } else { COLS - 1 }, ROWS / 2);
-        if let Some(i) = army.iter().position(|k| k.is_leader())
+        if let Some(i) = army.iter().position(|k| b.setup.is_leader(*k))
             && let Some(j) = spots.iter().position(|h| *h == back)
         {
             b.add_unit(army.remove(i), side, spots.remove(j));

@@ -28,7 +28,7 @@ Her taraf üç altınla başlar. Savaş başına bir, galibiyet ve en az beş b�
 
 ## Üçüncü Çağ
 
-**3** doğrudan Aram'dan başlatır. Tufan'dan **Enter** ile geçersen Göksel zaferi Taç'a, İsyan zaferi Kuşatma'ya götürür. Dördüncü bölüm sonucu batı kapısının savunmasını veya yaralıların tahliyesini belirler. Beşinci bölümün ardından son kuşatma veya taç mücadelesi gelir. Aram askerleri bir mızraklının yanında bir savunma zarı, Uruk akıncıları haritanın batı yarısında bir saldırı zarı kazanır.
+**Tek savaş** hazırlığında üst sıradaki çağ kartlarından birini seç (veya **1**, **2**, **3**). Kart yalnız çağı seçer; savaşı **Savaş başlat** açar. Üçüncü Çağ kartı Aram'dan başlar. Tufan'dan **Enter** ile geçersen Göksel zaferi Taç'a, İsyan zaferi Kuşatma'ya götürür. Dördüncü bölüm sonucu batı kapısının savunmasını veya yaralıların tahliyesini belirler. Beşinci bölümün ardından son kuşatma veya taç mücadelesi gelir. Aram askerleri bir mızraklının yanında bir savunma zarı, Uruk akıncıları haritanın batı yarısında bir saldırı zarı kazanır.
 
 ## Özel çevrim içi düello
 

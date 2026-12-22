@@ -579,7 +579,12 @@ pub fn update(
         if crate::sim::battle::Carry::has(b.setup.veterans, u.kind) {
             body.push_str("\nGazi · +1 saldırı");
         }
-        if let Some(a) = lang::ability(s.ability) {
+        let passive = if u.side == Side::Rebel && s.ability == crate::sim::units::Ability::Doubt {
+            Some(lang::tr("Düşmüş Gözcü", "Fallen Watcher"))
+        } else {
+            lang::ability(s.ability)
+        };
+        if let Some(a) = passive {
             body.push_str(&format!("\n{a}"));
         }
         if u.doubt > 0 {
@@ -622,7 +627,7 @@ pub fn update(
                 b.move_points(u),
                 s.range
             );
-            if let Some(passive) = lang::ability(s.ability) {
+            if let Some(passive) = passive {
                 body.push_str(&format!("\n{passive}"));
             }
             if u.doubt > 0 {

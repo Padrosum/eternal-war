@@ -53,10 +53,16 @@ pub struct BoardItem;
 pub struct UnitView {
     pub id: u32,
     pub side: Side,
-    dying: Option<f32>,
+    pub dying: Option<f32>,
     /// Bakış yönü (y ekseni etrafında); yürürken ve saldırırken döner.
     pub yaw: f32,
     phase: f32,
+    /// Son darbenin geldiği yön (geri itilme ve ölümde devrilme).
+    hit_dir: Vec3,
+    /// Ölümde sabitlenen konum.
+    home: Option<Vec3>,
+    /// Kurallardan gelen gövde ölçeği (yumuşak geçiş).
+    size: f32,
 }
 
 #[derive(Component)]
@@ -66,9 +72,22 @@ pub struct Ring;
 pub struct Walk {
     path: Vec<Vec3>,
     at: usize,
+    /// Kat edilen yol (adım ritmi ve hızlanma için).
+    pub dist: f32,
+    /// Anlık hız katsayısı 0..1 (öne eğilme).
+    pub pace: f32,
 }
 
-/// Darbe alan birliğin kısa sarsılması.
+/// Tur başı komutan sahnesi: kamera sıradaki tarafın liderine yaklaşır.
+#[derive(Resource, Default)]
+pub struct Focus {
+    pub unit: Option<u32>,
+    pub t: f32,
+    /// Jestin efekti bir kez çıksın.
+    done: bool,
+}
+
+/// Darbe alan birliğin geri itilmesi; değer darbeden beri geçen süre.
 #[derive(Component)]
 pub struct Shake(pub f32);
 
@@ -119,7 +138,7 @@ fn scene(assets: &AssetServer, file: String) -> Handle<WorldAsset> {
     assets.load(GltfAssetLabel::Scene(0).from_asset(file))
 }
 
-fn model_scale(k: Kind) -> f32 {
+pub(crate) fn model_scale(k: Kind) -> f32 {
     match k {
         Kind::Imp => 0.72,
         Kind::Michael | Kind::Lucifer => 0.6,
@@ -305,6 +324,9 @@ fn spawn_unit(commands: &mut Commands, assets: &AssetServer, kit: &Kit, id: u32,
                 dying: None,
                 yaw,
                 phase: id as f32 * 1.37,
+                hit_dir: Vec3::ZERO,
+                home: None,
+                size: 1.0,
             },
             Transform::from_translation(hex_pos(at)),
             Visibility::default(),
@@ -339,8 +361,17 @@ pub fn camera_control(
     dice: Res<DiceShow>,
     mut cinema: Local<bool>,
     banner: Res<Banner>,
+    (mut focus, mouse): (ResMut<Focus>, Res<ButtonInput<MouseButton>>),
 ) {
     let dt = time.delta_secs();
+    // komutan sahnesi ilerler; herhangi bir girdi onu bitirir (girdi beklemez)
+    if focus.unit.is_some() {
+        focus.t += dt;
+        let input = keys.get_just_pressed().next().is_some() || mouse.get_just_pressed().next().is_some() || scroll.delta.y != 0.0;
+        if input || focus.t >= crate::anim::ROAR || *screen != Screen::Battle || dice.active() {
+            focus.unit = None;
+        }
+    }
     // fragman kaydı: betikli kamera yolu
     if let Some((target, yaw, dist, pitch)) = rec.as_ref().and_then(|r| r.camera(time.elapsed_secs()))
         && let Ok(mut t) = cam.single_mut()
@@ -421,6 +452,15 @@ pub fn camera_control(
     let target = Vec3::new(rig.target.x, 0.0, rig.target.y);
     let back = Quat::from_rotation_y(rig.yaw_now) * Vec3::new(0.0, pitch.sin(), pitch.cos());
     *t = Transform::from_translation(target + back * rig.dist_now).looking_at(target, Vec3::Y);
+    if let Some(u) = focus.unit.and_then(|id| game.battle.unit(id)) {
+        let w = crate::anim::roar_cam(focus.t);
+        let at = hex_pos(u.hex) + Vec3::Y * 0.75;
+        let pitch = 28f32.to_radians();
+        let back = Quat::from_rotation_y(rig.yaw_now) * Vec3::new(0.0, pitch.sin(), pitch.cos());
+        let close = Transform::from_translation(at + back * 5.2).looking_at(at, Vec3::Y);
+        t.translation = t.translation.lerp(close.translation, w);
+        t.rotation = t.rotation.slerp(close.rotation, w);
+    }
 }
 
 /// Pencere imleci → tuval pikseli (tuval pencereye oranı korunarak sığdırılır).
@@ -478,6 +518,8 @@ fn start_walk(commands: &mut Commands, views: &Query<(Entity, &UnitView)>, id: u
         commands.entity(e).insert(Walk {
             path: path.iter().map(|h| hex_pos(*h)).collect(),
             at: 1,
+            dist: 0.0,
+            pace: 0.0,
         });
     }
 }
@@ -727,7 +769,7 @@ pub fn input(
     if keys.just_pressed(KeyCode::KeyV)
         && let Some(unit) = game.selected
     {
-        let target = if game.battle.unit(unit).is_some_and(|u| u.kind.is_leader()) {
+        let target = if game.battle.unit(unit).is_some_and(|u| game.battle.setup.is_leader(u.kind)) {
             game.hover.and_then(|h| game.battle.unit_at(h)).map_or(unit, |u| u.id)
         } else {
             unit
@@ -882,7 +924,14 @@ pub fn ai_drive(
 
 /// Kurallardaki olayları günlüğe, sese ve duyuruya çevirir. Zar dönerken
 /// bekler: ölüm haberi zar düşmeden gelmesin.
-pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResMut<Banner>, mut sfx: ResMut<Sfx>, mut fx: ResMut<FxQueue>) {
+pub fn pump_events(
+    mut game: ResMut<Game>,
+    dice: Res<DiceShow>,
+    mut banner: ResMut<Banner>,
+    mut sfx: ResMut<Sfx>,
+    mut fx: ResMut<FxQueue>,
+    mut focus: ResMut<Focus>,
+) {
     if dice.active() || game.battle.events.is_empty() {
         return;
     }
@@ -921,6 +970,14 @@ pub fn pump_events(mut game: ResMut<Game>, dice: Res<DiceShow>, mut banner: ResM
                     banner.show(name, story, HEAVEN_GOLD, 4.0);
                 }
                 sfx.play(Cue::Turn, 0.5, if *side == Side::Heaven { 1.0 } else { 0.8 });
+                // komutan sahnesi (ilk turun açılış kamerası hariç; ayardan kapanır)
+                if crate::anim::scene_on() && game.started && !(*round == 1 && *side == Side::Heaven) {
+                    let b = &game.battle;
+                    let leader = b.alive(*side).find(|u| b.setup.is_leader(u.kind) && game.sees(u)).map(|u| u.id);
+                    if leader.is_some() {
+                        *focus = Focus { unit: leader, t: 0.0, done: false };
+                    }
+                }
             }
             Event::BloodMoon => {
                 banner.show(
@@ -999,38 +1056,62 @@ pub fn walk(
     game: Res<Game>,
     mut q: Query<(Entity, &mut Walk, &mut Transform, &mut UnitView)>,
     mut sfx: ResMut<Sfx>,
+    mut fx: ResMut<FxQueue>,
 ) {
     // yapay zekânın birlikleri daha çabuk yürür; Boşluk yürüyüşü bitirir
     let ai = game.control(game.battle.active) == Control::Ai;
     let skip = keys.just_pressed(KeyCode::Space);
     for (e, mut w, mut t, mut v) in &mut q {
+        let fly = game.battle.unit(v.id).is_some_and(|u| game.battle.flies(u));
+        let lift = if fly { 0.6 } else { 0.0 };
         if skip {
             w.at = w.path.len();
             if let Some(last) = w.path.last() {
-                t.translation = *last;
+                t.translation = *last + Vec3::Y * lift;
             }
         }
         let Some(goal) = w.path.get(w.at).copied() else {
             commands.entity(e).remove::<Walk>();
             continue;
         };
-        let d = goal - t.translation.with_y(0.0);
-        let step = time.delta_secs() * if ai { 9.0 } else { 5.0 };
+        // kalan yol: bu karoya ve sonraki karolara
+        let here = t.translation.with_y(0.0);
+        let left = (goal - here).length() + w.path.windows(2).skip(w.at).map(|p| (p[1] - p[0]).length()).sum::<f32>();
+        w.pace = crate::anim::gait(w.dist, left);
+        let d = goal - here;
+        let step = time.delta_secs() * w.pace * if ai { 9.0 } else { 5.0 };
+        let before = w.dist;
         if d.length() > 1e-3 {
             v.yaw = d.x.atan2(d.z);
         }
         if d.length() <= step {
             t.translation = goal;
+            w.dist += d.length();
             w.at += 1;
-            if !ai {
+            if !ai && !fly {
                 sfx.play(Cue::Step, 0.25, 1.1);
             }
         } else {
             t.translation += d.normalize() * step;
+            w.dist += step;
         }
-        // yürürken hafif süzülme
-        let hop = (time.elapsed_secs() * 9.0 + v.phase).sin().abs() * 0.06;
-        t.translation.y = hop;
+        // ayak basışında toz/kor/kan; uçan ara ara tüy döker
+        let stride = if fly { 0.9 } else { 0.42 };
+        if (w.dist / stride) as u32 != (before / stride) as u32 {
+            let p = t.translation.with_y(0.0);
+            if fly {
+                fx.push(Fx::Feather(p + Vec3::Y * (lift + 0.6)));
+            } else {
+                let terrain = game.battle.map.get(&Hex::from_world(p.x, p.z)).copied().unwrap_or(Terrain::Marble);
+                fx.push(Fx::Step { at: p, terrain });
+            }
+        }
+        // yerdekiler adım adım basar, uçanlar süzülür
+        t.translation.y = if fly {
+            lift + 0.08 * (w.dist * 2.4).sin()
+        } else {
+            crate::anim::step_bob(w.dist) * 0.07 * w.pace
+        };
     }
 }
 
@@ -1044,9 +1125,10 @@ pub fn sync_units(
     mut visibility: Query<&mut Visibility, With<UnitView>>,
     mut views: Query<(Entity, &mut UnitView, &mut Transform, &Children, Option<&Walk>, Option<&mut Shake>)>,
     mut models: Query<&mut Transform, (Without<UnitView>, Without<Ring>)>,
-    mut rings: Query<&mut MeshMaterial3d<StandardMaterial>, With<Ring>>,
+    mut rings: Query<(&mut MeshMaterial3d<StandardMaterial>, &mut Transform), (With<Ring>, Without<UnitView>)>,
     mut sfx: ResMut<Sfx>,
     mut fx: ResMut<FxQueue>,
+    mut focus: ResMut<Focus>,
 ) {
     let dt = time.delta_secs();
     let t_now = time.elapsed_secs();
@@ -1068,15 +1150,17 @@ pub fn sync_units(
                 0.0
             });
             *k += dt;
-            let k = *k;
-            t.translation.y = -k * 1.6;
-            t.scale = Vec3::splat((1.0 - k * 1.1).max(0.05));
-            t.rotate_y(dt * 6.0);
-            if k > 0.9 {
-                t.translation.y = 0.05;
-                t.rotation = Quat::from_rotation_x(PI / 2.);
-                t.scale = Vec3::splat(0.52);
-                commands.entity(e).remove::<UnitView>();
+            let age = *k;
+            // bakış yönünün tersine sendeler ve sırtüstü devrilir
+            let back = -Vec3::new(v.yaw.sin(), 0.0, v.yaw.cos());
+            let (stagger, fall, sink) = crate::anim::death(age);
+            let base = v.home.get_or_insert(t.translation.with_y(0.0));
+            t.translation = *base + back * stagger + Vec3::Y * (0.05 * sink);
+            let axis = Vec3::Y.cross(back).normalize_or(Vec3::X);
+            t.rotation = Quat::from_axis_angle(axis, fall * PI / 2.);
+            t.scale = Vec3::splat(1.0 - 0.48 * sink);
+            if age > 1.1 {
+                commands.entity(e).remove::<UnitView>().insert(crate::fx::Corpse(0.0));
             }
             continue;
         }
@@ -1095,19 +1179,21 @@ pub fn sync_units(
                 if striker == v.id
                     && let Some(o) = game.battle.units.iter().find(|x| x.id == victim)
                 {
-                    let dir = (hex_pos(o.hex) - goal).normalize_or_zero();
-                    let k = (dice.t / 0.5).clamp(0.0, 1.0);
+                    let dir = (hex_pos(o.hex).with_y(0.0) - goal.with_y(0.0)).normalize_or_zero();
+                    let k = crate::anim::strike(dice.t);
                     let reach = if c.ranged {
-                        -0.12
+                        // atıcı: geri çekilip atar, atışta hafifçe geri teper
+                        -0.14
                     } else if u.kind == Kind::Azrael {
                         0.86
                     } else {
                         0.48
                     };
-                    lunge = dir * reach * (k * PI).sin();
-                    let arc = (k * PI).sin();
-                    if matches!(u.kind, Kind::Gabriel | Kind::Azazel) {
-                        lunge += Vec3::Y.cross(dir) * arc * if u.kind == Kind::Gabriel { 0.48 } else { -0.48 };
+                    lunge = dir * reach * if c.ranged { k.abs() } else { k };
+                    // kılıç savuranlar yay çizerek gelir
+                    if matches!(u.kind, Kind::Gabriel | Kind::Azazel) && k > 0.0 {
+                        let arc = (k.min(1.0) * PI).sin();
+                        lunge += Vec3::Y.cross(dir) * arc * if u.kind == Kind::Gabriel { 0.32 } else { -0.32 };
                     }
                 }
             }
@@ -1129,11 +1215,21 @@ pub fn sync_units(
                 }
             }
         }
+        let mut flinch = 0.0;
         if let Some(mut s) = shake {
-            s.0 -= dt;
-            let k = s.0.max(0.0);
-            t.translation.x += (t_now * 70.0).sin() * 0.08 * k * 3.0;
-            if s.0 <= 0.0 {
+            s.0 += dt;
+            // darbenin geldiği yön: zardaki vurucudan bana
+            let from = dice
+                .combat()
+                .map(|c| if dice.stage == 0 { c.attacker } else { c.defender })
+                .and_then(|id| game.battle.unit(id))
+                .map(|o| (hex_pos(u.hex) - hex_pos(o.hex)).with_y(0.0).normalize_or_zero());
+            if let Some(dir) = from {
+                v.hit_dir = dir;
+            }
+            flinch = crate::anim::recoil(s.0);
+            t.translation += v.hit_dir * flinch;
+            if s.0 > 0.6 {
                 commands.entity(e).remove::<Shake>();
             }
         }
@@ -1143,11 +1239,15 @@ pub fn sync_units(
                 let want = Quat::from_rotation_y(v.yaw);
                 m.rotation = m.rotation.slerp(want, (dt * 8.0).min(1.0));
             }
-            if let Ok(mut r) = rings.get_mut(c) {
+            if let Ok((mut r, mut rt)) = rings.get_mut(c) {
                 let side = if u.doubt >= 3 && (t_now * 5.).sin() > 0. { Side::Rebel } else { u.side };
                 if r.0 != kit.rings[side.index()] {
                     r.0 = kit.rings[side.index()].clone();
                 }
+                // seçili birimin halkası nabız gibi atar
+                let want = if game.selected == Some(v.id) { 1.0 + 0.08 * (t_now * 4.5).sin() } else { 1.0 };
+                let cur = rt.scale.x;
+                rt.scale = Vec3::splat(cur + (want - cur) * (dt * 10.0).min(1.0));
             }
         }
         if v.side != u.side {
@@ -1159,14 +1259,35 @@ pub fn sync_units(
         if game.battle.setup.second_age() && u.kind == Kind::RedDemon {
             want *= 1.6;
         }
-        if u.kind.is_leader() && dice.combat().is_some_and(|c| c.attacker == v.id) {
-            let arc = (dice.t.min(1.) * PI).sin();
-            t.translation.y += arc * if u.side == Side::Heaven { 0.85 } else { 0.32 };
-            t.rotation = Quat::from_rotation_y(if u.side == Side::Rebel { dice.t.min(1.) * TAU } else { 0. });
-        } else {
-            t.rotation = Quat::IDENTITY;
+        let striking = dice.combat().is_some_and(|c| c.attacker == v.id && dice.stage == 0 || c.defender == v.id && dice.stage == 1);
+        if game.battle.setup.is_leader(u.kind) && striking {
+            // lider havalanır ve vuruş anında iner (melek yüksek süzülür, iblis sıçrar)
+            t.translation.y += crate::anim::leap(dice.t) * if u.side == Side::Heaven { 0.85 } else { 0.4 };
         }
-        t.scale = t.scale.lerp(Vec3::splat(want), (dt * 6.0).min(1.0));
+        // komutan sahnesi: melek yükselir, iblis yere vurur
+        if focus.unit == Some(v.id) && walking.is_none() {
+            let heaven = u.side == Side::Heaven;
+            t.translation.y += crate::anim::roar(focus.t, heaven).0;
+            let at = if heaven { 0.5 } else { crate::anim::STOMP };
+            if !focus.done && focus.t >= at {
+                focus.done = true;
+                fx.push(Fx::Roar { at: hex_pos(u.hex), side: u.side });
+                sfx.play(if heaven { Cue::Turn } else { Cue::Hit }, 0.35, if heaven { 1.3 } else { 0.6 });
+            }
+        }
+        // geri itilirken gövde darbenin tersine eğilir; yürürken öne eğilir
+        let lean = walking.map_or(0.0, |w| w.pace * 0.09);
+        let fwd = Vec3::new(v.yaw.sin(), 0.0, v.yaw.cos());
+        let tilt = Vec3::Y.cross(fwd) * lean + Vec3::Y.cross(v.hit_dir) * flinch * 0.9;
+        t.rotation = if tilt.length() > 1e-4 {
+            Quat::from_axis_angle(tilt.normalize(), tilt.length())
+        } else {
+            Quat::IDENTITY
+        };
+        v.size += (want - v.size) * (dt * 6.0).min(1.0);
+        // vuruş karesinde gövde ezilip uzar (hacim korunur)
+        let q = if striking { crate::anim::squash(dice.t) } else { 1.0 };
+        t.scale = v.size * Vec3::new(1.0 / q.sqrt(), q, 1.0 / q.sqrt());
     }
 }
 
@@ -1177,18 +1298,29 @@ pub fn marks(
     kit: Res<Kit>,
     dice: Res<DiceShow>,
     walkers: Query<(), With<Walk>>,
-    mut q: Query<(&HexMark, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>)>,
+    time: Res<Time>,
+    mut wave: Local<(Option<u32>, f32)>,
+    mut q: Query<(&HexMark, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>, &mut Transform)>,
 ) {
+    use bevy::curve::{Curve, EaseFunction};
     let b = &game.battle;
     let show = game.human_turn() && !busy(&dice, &walkers);
     let reach = game.selected.filter(|_| show).map(|s| b.reachable(s)).unwrap_or_default();
+    // menzil dalgası: seçimden sonra karolar hareket bedeline göre sırayla açılır
+    let now = time.elapsed_secs();
+    let sel = game.selected.filter(|_| show);
+    if wave.0 != sel {
+        *wave = (sel, now);
+    }
+    let since = now - wave.1;
+    let far = reach.values().map(|(c, _)| *c).max().unwrap_or(0) as f32;
     let targets: Vec<Hex> = game
         .selected
         .filter(|_| show)
         .map(|s| b.targets(s).iter().filter_map(|t| b.unit(*t).map(|u| u.hex)).collect())
         .unwrap_or_default();
     let sel_hex = game.selected.and_then(|s| b.unit(s)).map(|u| u.hex);
-    for (m, mut vis, mut mat) in &mut q {
+    for (m, mut vis, mut mat, mut tr) in &mut q {
         let h = m.0;
         let pick = if Some(h) == sel_hex && show {
             Some(3)
@@ -1209,6 +1341,19 @@ pub fn marks(
         } else {
             None
         };
+        // menzil karosu bedeline, hedef karo menzilin sonuna göre gecikir
+        const STEP: f32 = 0.07;
+        let delay = match pick {
+            Some(0) => reach.get(&h).map_or(0.0, |(c, _)| *c as f32 * STEP),
+            Some(1) => (far + 1.0) * STEP,
+            _ => -1.0,
+        };
+        let pick = pick.filter(|_| delay < 0.0 || since >= delay);
+        let pop = if delay < 0.0 { 1.0 } else { EaseFunction::BackOut.sample_clamped((since - delay) / 0.18) };
+        let s = 0.55 + 0.45 * pop;
+        if (tr.scale.x - s).abs() > 1e-3 {
+            tr.scale = Vec3::new(s, 1.0, s);
+        }
         let want_vis = if pick.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != want_vis {
             *vis = want_vis;
@@ -1241,6 +1386,9 @@ pub fn find_joints(
             "WingL" => 0,
             "WingR" => 1,
             "Head" => 2,
+            "ArmL" => 3,
+            "ArmR" => 4,
+            "Jaw" => 5,
             _ => continue,
         };
         if let Some(owner) = parents.iter_ancestors(e).find(|a| owners.contains(*a)) {
@@ -1253,15 +1401,69 @@ pub fn find_joints(
     }
 }
 
-pub fn animate_joints(time: Res<Time>, owners: Query<&UnitView>, mut q: Query<(&Joint, &mut Transform)>) {
+#[allow(clippy::type_complexity)]
+pub fn animate_joints(
+    time: Res<Time>,
+    focus: Res<Focus>,
+    dice: Res<DiceShow>,
+    owners: Query<(&UnitView, Option<&Walk>, Option<&Shake>)>,
+    mut q: Query<(&Joint, &mut Transform)>,
+) {
+    use crate::anim;
     let t = time.elapsed_secs();
     for (j, mut tr) in &mut q {
-        let phase = owners.get(j.owner).map(|v| v.phase).unwrap_or(0.0);
+        let Ok((v, walk, shake)) = owners.get(j.owner) else {
+            // ölü: kollar yukarı savrulmuş, çene açık kalır
+            continue;
+        };
+        let (phase, pace) = (v.phase, walk.map_or(0.0, |w| w.pace));
+        let id = v.id;
+        // komutan sahnesinde kanatlar sonuna dek açılır, kollar kalkar
+        let spread = if focus.unit == Some(id) { anim::roar(focus.t, v.side == Side::Heaven).1 } else { 0.0 };
+        // zardaki rolü: vuran (ve menzilli mi) ya da darbe alan
+        let striking = dice
+            .combat()
+            .filter(|c| (c.attacker == id && dice.stage == 0) || (c.defender == id && dice.stage == 1))
+            .map(|c| c.ranged);
+        let flinch = shake.map_or(0.0, |s| anim::recoil(s.0));
+        let dying = v.dying.unwrap_or(0.0);
         let r = match j.part {
             // kanatlar: glTF'te +Y yukarı; dikey eksen etrafında arkaya katlanıp açılır
-            0 => Quat::from_rotation_y(-(t * 2.2 + phase).sin() * 0.18 - 0.05),
-            1 => Quat::from_rotation_y((t * 2.2 + phase).sin() * 0.18 + 0.05),
-            _ => Quat::from_rotation_x((t * 0.9 + phase).sin() * 0.06) * Quat::from_rotation_y((t * 0.4 + phase).sin() * 0.15),
+            0 | 1 => {
+                let beat = anim::flap(t * (0.35 + 0.55 * pace + 0.6 * spread) + phase);
+                let open = 0.05 + 0.55 * spread;
+                let amp = 0.14 + 0.3 * pace + 0.1 * spread;
+                let a = beat * amp + open;
+                Quat::from_rotation_y(if j.part == 0 { -a } else { a })
+            }
+            2 => Quat::from_rotation_x((t * 0.9 + phase).sin() * 0.06 - flinch * 0.8) * Quat::from_rotation_y((t * 0.4 + phase).sin() * 0.15),
+            3 | 4 => {
+                let left = j.part == 3;
+                // dururken hafif salınım; yürürken adımla karşılıklı sallanma
+                let step = walk.map_or(0.0, |w| (w.dist / 0.42 * PI).sin()) * 0.45 * pace;
+                let mut x = (t * 1.1 + phase + if left { 0.0 } else { 1.3 }).sin() * 0.04 + if left { step } else { -step };
+                let mut z = 0.0;
+                match striking {
+                    // sağ kol silahı savurur, sol kol dengeler
+                    Some(false) => x += if left { -0.3 * anim::arm_strike(dice.t) / 2.75 } else { anim::arm_strike(dice.t) },
+                    // sol kol yayı tutar, sağ kol çeker
+                    Some(true) => {
+                        let (front, pull) = anim::arm_draw(dice.t);
+                        x += if left { front } else { pull };
+                    }
+                    None => {}
+                }
+                // darbe: kollar geri savrulur; ölüm: kollar havaya kalkar
+                x += flinch * 1.6 + anim::death(dying).1 * 1.4 * (dying > 0.0) as u8 as f32;
+                // komutan sahnesi: melek kollarını yana açar, iblis kaldırıp indirir
+                z += spread * 1.1;
+                Quat::from_rotation_x(x) * Quat::from_rotation_z(if left { -z } else { z })
+            }
+            _ => {
+                // çene: vuruşta haykırır, darbede ve ölümde açılır
+                let open = striking.map_or(0.0, |_| anim::shout(dice.t)).max(flinch * 3.0).max(spread).max((dying * 3.0).min(1.0));
+                Quat::from_rotation_x(open.min(1.0) * 0.45)
+            }
         };
         tr.rotation = j.rest * r;
     }
