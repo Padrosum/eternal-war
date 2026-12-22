@@ -12,7 +12,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib  # noqa: E402
-import ps2  # noqa: E402
+import sculpt  # noqa: E402
 
 OUT = os.path.join(lib.ROOT, "renders", "ui")
 
@@ -34,6 +34,7 @@ def scene(size):
 def load(name):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(lib.MODELS, f"{name}.glb"))
+    sculpt.show_vertex_colors()
     return [o for o in set(bpy.data.objects) - before]
 
 
@@ -82,8 +83,11 @@ UNITS = ["uriel", "sentinel", "fallen", "angel_guard", "angel_archer", "seraph",
 LORDS = ("mammon", "belphegor", "baal", "beelzebub", "asmodeus", "astaroth", "satan")
 
 
+CROP = {"eye_beast": 1.3, "imp": 0.6, "satan": 0.8, "baal": 0.74, "red_demon": 0.8}
+
+
 def head_of(objs):
-    heads = [o for o in objs if o.name.startswith("HeadMesh")]
+    heads = [o for o in objs if o.name.startswith(("HeadMesh", "JawMesh"))]
     return heads or objs
 
 
@@ -91,20 +95,31 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     only = os.environ.get("EW_ONLY")
     for k in UNITS:
-        if only and k != only:
+        if only and k not in only.split(","):
             continue
         scene(256)
         objs = load(k)
         heads = head_of(objs)
         bpy.context.view_layer.update()
+        for o in objs:  # hafif yandan: burun, sorguç ve boynuz okunsun
+            if o.parent is None:
+                o.rotation_mode = "XYZ"
+                o.rotation_euler.z = math.radians(-20)
+        bpy.context.view_layer.update()
         lo, hi = bbox(heads)
+        lo.z = max(lo.z, hi.z - CROP.get(k, 0.66))  # uzun saç kadrajı genişletmesin
+        mid = (lo.x + hi.x) / 2
+        half = min(hi.x - lo.x, (hi.z - lo.z) * 1.1) / 2
+        lo.x, hi.x = mid - half, mid + half
         angel = k not in ("fallen", "red_demon", "imp", "hooded", "eye_beast", "lucifer") + LORDS
         lord = k in LORDS
         pad = (hi.z - lo.z) * (0.12 if angel else 0.22 if lord else 0.3)
-        bpy.ops.mesh.primitive_cube_add(size=0.001, location=((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z - pad))
-        marker = bpy.context.active_object
-        marker.hide_render = True
-        shoot(f"portrait_{k}", heads + [marker], size=256, tilt=4.0, margin=1.0 if angel else 1.05 if lord else 1.15,
+        marks = []
+        for p in ((lo.x, lo.y, lo.z - pad), (hi.x, hi.y, hi.z)):
+            bpy.ops.mesh.primitive_cube_add(size=0.001, location=p)
+            marks.append(bpy.context.active_object)
+            marks[-1].hide_render = True
+        shoot(f"portrait_{k}", marks, size=256, tilt=4.0, margin=1.0 if angel else 1.05 if lord else 1.15,
               warm=0.55 if angel else 0.9 if lord else 1.2)
 
 

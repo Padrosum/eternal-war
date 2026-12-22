@@ -1,8 +1,8 @@
-"""Şeytanlar (Infernal Till'in müşterileri, savaş duruşunda): kızıl iblis, çok gözlü,
-kukuletalı, imp. Ayakları orijinde, yüzleri -Y'ye dönük. Tezgâh yerine kollar
-bel hizasında öne uzanır (EDGE/TOP).
+"""İsyanın yaratıkları: kızıl iblis, imp, gölge büyücüsü ve çok gözlü.
+Etli gövdeler hacimce kaynaştırılmış tek deridir (sculpt.fuse). Hayvan
+başları (beast_head) cehennem efendileriyle ortaktır.
 
-Her birinde "Body" örgüsü ve oyunda sallanan "Head" eklemi vardır.
+Ayakları orijinde, yüzleri -Y'ye dönük.
 
 Adrian Padros, Ablası için canını bile verir.
 """
@@ -11,399 +11,359 @@ import math
 import os
 import sys
 
-import bmesh
-import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lib  # noqa: E402
-import ps2  # noqa: E402
-from rigkit import eye, finger_claws, horn, rig, teeth  # noqa: E402
+import angels as A  # noqa: E402
+import sculpt as S  # noqa: E402
+from sculpt import TAU, gauss, lerp, smoothstep  # noqa: E402
 
 V = Vector
-# Savaş duruşu: Infernal Till'de pençeler tezgâhtaydı (-0.69, 1.02); burada
-# kollar öne, bel hizasında hazır bekler.
-EDGE = -0.40
-TOP = 0.90
 
 
-def membrane(name, pts, material):
-    """Ardışık noktalar arasında üçgen yelpaze: kanat zarı."""
-    me = bpy.data.meshes.new(name)
-    bm = bmesh.new()
-    verts = [bm.verts.new(V(p)) for p in pts]
-    for i in range(1, len(verts) - 1):
-        bm.faces.new((verts[0], verts[i], verts[i + 1]))
-    bm.to_mesh(me)
-    bm.free()
-    me.uv_layers.new(name="UVMap")
-    for poly in me.polygons:
-        for k, li in enumerate(poly.loop_indices):
-            co = me.vertices[me.loops[li].vertex_index].co
-            me.uv_layers[0].data[li].uv = (co.x * 1.5, co.z * 1.5)
-    ob = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(ob)
-    ob.data.materials.append(material)
-    return ob
+def fang_row(name, pts, L, m, down=True, r=0.011, big=()):
+    """Noktalar boyunca sivri dişler; big indeksleri uzun."""
+    out = []
+    for k, p in enumerate(pts):
+        l = L * (1.9 if k in big else 0.8 + 0.3 * ((k * 7) % 3) / 2)
+        p = V(p)
+        d = V((0, -0.12, -1 if down else 1)).normalized()
+        out.append(S.sweep(f"{name}{k}", [p, p + d * l * 0.5 + V((0, -0.004, 0)), p + d * l], [r * (1.4 if k in big else 1), r * 0.75, 0], m, seg=5, sub=1))
+    return out
 
 
-def build_red_demon(root):
-    skin = ps2.tmat("red-skin", ps2.tex_skin(11, (0.78, 0.2, 0.15), (0.42, 0.05, 0.05), 64))
-    skin_dark = ps2.tmat("red-dark", ps2.tex_skin(12, (0.5, 0.1, 0.08), (0.25, 0.03, 0.03), 64))
-    wing = ps2.tmat("red-wing", ps2.tex_skin(13, (0.55, 0.1, 0.07), (0.3, 0.02, 0.02), 64), double=True)
-    horn_m = ps2.tmat("red-horn", ps2.tex_bone(14, 64, 0.4))
-    iron = ps2.tmat("red-iron", ps2.tex_metal(15, (0.42, 0.42, 0.44), 32, 0.2), rough=0.45, metal=0.6)
-    leather = ps2.tmat("red-leather", ps2.tex_cloth(16, (0.3, 0.17, 0.1), (0.15, 0.05, 0.02), 64, 0.3))
-    cloth = ps2.tmat("red-cloth", ps2.tex_cloth(17, (0.45, 0.32, 0.2), (0.2, 0.08, 0.04), 64, 0.4), double=True)
-    eyem = ps2.flat("red-eye", (1.0, 0.85, 0.2), emit=(1.0, 0.75, 0.1), strength=4.0)
-    void = ps2.flat("red-void", (0.08, 0.0, 0.0))
-    tooth = ps2.flat("red-tooth", (0.92, 0.88, 0.76))
-    gem = ps2.flat("red-gem", (0.8, 0.05, 0.05), emit=(0.8, 0.05, 0.02), strength=2.0)
-
-    body = []
-    for sx in (-1, 1):
-        body += ps2.limb(f"leg{sx}", [(sx * 0.17, 0.08, 0.98), (sx * 0.24, -0.06, 0.52), (sx * 0.22, 0.06, 0.08)],
-                         [0.12, 0.09, 0.07], skin, seg=7)
-        body.append(ps2.box(f"foot{sx}", (sx * 0.22, -0.04, 0.04), (0.14, 0.26, 0.08), skin_dark))
-    body.append(ps2.box("loin", (0, -0.18, 0.75), (0.36, 0.03, 0.42), cloth, rot=(0.05, 0, 0)))
-    body.append(ps2.ball("hips", (0, 0.05, 0.98), (0.27, 0.2, 0.16), leather, seg=9, rings=6))
-    body.append(ps2.tube("belt", (0, 0.04, 1.03), (0, 0.04, 1.1), 0.28, 0.28, leather, seg=10))
-    body.append(ps2.ball("buckle", (0, -0.24, 1.07), (0.06, 0.03, 0.06), iron, seg=7, rings=5))
-    body.append(ps2.ball("gem", (0, -0.27, 1.07), (0.025, 0.012, 0.025), gem, seg=6, rings=4))
-    # gövde öne eğik
-    body.append(ps2.ball("belly", (0, -0.02, 1.25), (0.26, 0.2, 0.2), skin, seg=10, rings=7))
-    for k in range(6):  # karın kasları
-        sx = -1 if k % 2 == 0 else 1
-        body.append(ps2.ball(f"abs{k}", (sx * 0.065, -0.19 + (k // 2) * -0.015, 1.17 + (k // 2) * 0.1), (0.06, 0.03, 0.045),
-                             skin, seg=6, rings=4))
-    body.append(ps2.ball("chest", (0, 0.0, 1.55), (0.42, 0.26, 0.28), skin, seg=10, rings=7))
-    for sx in (-1, 1):
-        body.append(ps2.ball(f"pec{sx}", (sx * 0.15, -0.17, 1.57), (0.17, 0.09, 0.13), skin, seg=8, rings=6))
-    # çapraz kayış ve ortada demir halka
-    body.append(ps2.box("strap", (0, -0.24, 1.5), (0.08, 0.03, 0.75), leather, rot=(0.15, 0.75, 0)))
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.06, minor_radius=0.016, major_segments=8, minor_segments=4,
-                                     location=(0, -0.27, 1.48), rotation=(math.pi / 2, 0, 0))
-    o = bpy.context.active_object
-    o.data.materials.append(iron)
-    body.append(o)
-    for sx in (-1, 1):
-        sh = V((sx * 0.46, 0.0, 1.66))
-        body.append(ps2.ball(f"delt{sx}", sh, (0.17, 0.17, 0.16), skin))
-        pa = ps2.ball(f"paul{sx}", sh + V((sx * 0.03, 0, 0.07)), (0.22, 0.22, 0.15), iron, seg=8, rings=5)
-        body.append(pa)
-        for k in range(3):
-            base = sh + V((sx * (0.02 + k * 0.08), -0.05 + k * 0.05, 0.17))
-            body.append(ps2.spike(f"pspk{sx}{k}", base, base + V((sx * 0.05, 0, 0.16)), 0.035, iron, seg=4))
-        # kol: dirsek dışa, pençe tezgâhta
-        wrist = V((sx * 0.5, EDGE - 0.12, TOP + 0.06))
-        elbow = V((sx * 0.66, -0.25, 1.28))
-        body += ps2.limb(f"arm{sx}", [sh + V((sx * 0.02, 0, -0.04)), elbow, wrist], [0.11, 0.09, 0.07], skin, seg=7)
-        brace = ps2.tube(f"armbr{sx}", elbow + (wrist - elbow) * 0.3, elbow + (wrist - elbow) * 0.85, 0.09, 0.08, leather, seg=7)
-        body.append(brace)
-        for k in range(3):
-            c = elbow + (wrist - elbow) * (0.4 + k * 0.17)
-            body.append(ps2.spike(f"armsp{sx}{k}", c + V((sx * 0.07, 0, 0.02)), c + V((sx * 0.18, 0.02, 0.06)), 0.025, iron, seg=4))
-        body.append(ps2.ball(f"fist{sx}", wrist, (0.075, 0.09, 0.05), skin, seg=7, rings=5))
-        body += finger_claws(f"cl{sx}", wrist + V((0, -0.04, -0.01)), (sx * 0.15, -1, -0.35), 0.9, 0.16, 4, skin, tooth)
-    # kanatlar: sırttan çıkan kemikler ve zar
-    for sx in (-1, 1):
-        root_pt = V((sx * 0.2, 0.22, 1.72))
-        joint = V((sx * 0.72, 0.42, 2.25))
-        tips = [V((sx * 1.2, 0.5, 2.55)), V((sx * 1.35, 0.55, 2.0)), V((sx * 1.2, 0.5, 1.45)), V((sx * 0.85, 0.42, 1.15))]
-        body += ps2.limb(f"wbone{sx}", [root_pt, joint], [0.05, 0.035], skin_dark, seg=5)
-        for k, tip in enumerate(tips):
-            body.append(ps2.tube(f"wf{sx}{k}", joint, tip, 0.025, 0.008, skin_dark, seg=4))
-        body.append(ps2.spike(f"wclaw{sx}", joint, joint + V((sx * 0.02, 0, 0.14)), 0.025, horn_m, seg=4))
-        body.append(membrane(f"wing{sx}", [joint + V((0, 0.01, 0))] + [t + V((0, 0.01, 0)) for t in tips] + [root_pt + V((0, 0.02, -0.2))], wing))
-
-    neck = V((0, -0.06, 1.78))
-    head = [
-        ps2.tube("neck", (0, 0.0, 1.7), (0, -0.1, 1.88), 0.13, 0.11, skin),
-        ps2.ball("skull", (0, -0.1, 2.0), (0.15, 0.15, 0.16), skin, seg=9, rings=7),
-        ps2.ball("jaw", (0, -0.17, 1.9), (0.12, 0.11, 0.07), skin, seg=8, rings=5),
-        ps2.box("brow", (0, -0.24, 2.03), (0.22, 0.05, 0.04), skin_dark, rot=(0.25, 0, 0)),
-        ps2.ball("nose", (0, -0.26, 1.97), (0.03, 0.03, 0.035), skin, seg=6, rings=4),
-        ps2.box("mouth", (0, -0.255, 1.9), (0.12, 0.02, 0.03), void),
-        eye("eyeL", (-0.06, -0.245, 2.0), 0.022, eyem), eye("eyeR", (0.06, -0.245, 2.0), 0.022, eyem),
-    ]
-    head += teeth("tu", (0, -0.262, 1.912), 0.11, 6, 0.025, tooth, down=True)
-    head += teeth("tl", (0, -0.262, 1.888), 0.1, 5, 0.022, tooth, down=False)
-    for sx in (-1, 1):
-        head.append(ps2.spike(f"fang{sx}", (sx * 0.045, -0.262, 1.91), (sx * 0.045, -0.27, 1.85), 0.012, tooth, seg=4))
-        head.append(ps2.spike(f"ear{sx}", (sx * 0.13, -0.08, 2.0), (sx * 0.28, -0.02, 2.08), 0.04, skin, seg=4))
-        head.append(ps2.ball(f"cheek{sx}", (sx * 0.09, -0.19, 1.96), (0.05, 0.04, 0.04), skin, seg=6, rings=4))
-        head += horn(f"horn{sx}", (sx * 0.09, -0.12, 2.12),
-                     [(sx * 0.07, 0.02, 0.1), (sx * 0.06, 0.04, 0.12), (sx * 0.0, 0.04, 0.14), (sx * -0.03, 0.02, 0.1)],
-                     0.05, horn_m, seg=6)
-    rig(root, body, head, neck)
+def shade_body(dark=0.55, top=1.0):
+    """Karın açık, sırt ve uçlar koyu."""
+    return lambda co, n: (lambda k: (k, k * 0.97, k * 0.97))(lerp(1.08, dark, smoothstep(-0.4, 0.9, n.y)) * top)
 
 
-def build_eye_beast(root):
-    hide = ps2.tmat("eb-hide", ps2.tex_skin(21, (0.5, 0.32, 0.5), (0.3, 0.12, 0.3), 64, spots=0.25))
-    belly = ps2.tmat("eb-belly", ps2.tex_skin(22, (0.62, 0.5, 0.55), (0.4, 0.25, 0.3), 64))
-    white = ps2.flat("eb-white", (0.92, 0.88, 0.7))
-    iris = ps2.flat("eb-iris", (1.0, 0.7, 0.1), emit=(1.0, 0.6, 0.05), strength=2.0)
-    pupil = ps2.flat("eb-pupil", (0.0, 0.0, 0.0))
-    void = ps2.flat("eb-mouth", (0.15, 0.0, 0.02))
-    tooth = ps2.flat("eb-tooth", (0.95, 0.92, 0.8))
-    claw = ps2.flat("eb-claw", (0.15, 0.1, 0.1))
-
-    body = [ps2.ball("bulk", (0, 0.05, 0.95), (0.55, 0.5, 0.5), hide, seg=12, rings=9)]
-    body.append(ps2.ball("belly", (0, -0.25, 0.85), (0.4, 0.25, 0.35), belly, seg=10, rings=7))
-    for k in range(9):  # sırt dikenleri
-        a = (k / 8 - 0.5) * 2.4
-        base = V((math.sin(a) * 0.45, 0.25 + math.cos(a) * 0.1, 1.15 + math.cos(a) * 0.25))
-        body.append(ps2.spike(f"spk{k}", base, base + V((math.sin(a) * 0.2, 0.2, 0.22)), 0.06, claw, seg=4))
-    for sx in (-1, 1):
-        for fy in (-0.1, 0.25):
-            body += ps2.limb(f"leg{sx}{fy}", [(sx * 0.35, fy, 0.6), (sx * 0.5, fy, 0.3), (sx * 0.45, fy - 0.05, 0.0)],
-                             [0.1, 0.08, 0.07], hide, seg=6)
-        wrist = V((sx * 0.38, EDGE - 0.1, TOP + 0.05))
-        body += ps2.limb(f"arm{sx}", [(sx * 0.45, -0.15, 1.0), (sx * 0.55, -0.45, 1.05), wrist], [0.08, 0.065, 0.055], hide, seg=6)
-        body += finger_claws(f"cl{sx}", wrist, (sx * 0.1, -1, -0.3), 0.8, 0.14, 3, hide, claw)
-
-    neck = V((0, -0.2, 1.05))
-    head = [ps2.ball("mouth", (0, -0.45, 0.82), (0.3, 0.06, 0.1), void, seg=10, rings=5)]
-    head += teeth("tu", (0, -0.5, 0.9), 0.5, 11, 0.06, tooth, down=True, curve=0.25)
-    head += teeth("tl", (0, -0.5, 0.74), 0.46, 10, 0.05, tooth, down=False, curve=0.25)
-    eyes = [(-0.24, 1.08, 0.085), (0.0, 1.16, 0.1), (0.24, 1.08, 0.085), (-0.38, 0.95, 0.06), (0.38, 0.95, 0.06),
-            (-0.12, 1.0, 0.07), (0.12, 1.0, 0.07), (-0.16, 1.27, 0.055), (0.16, 1.27, 0.055)]
-    for k, (x, z, r) in enumerate(eyes):
-        y = -0.5 + abs(x) * 0.35 + (z - 1.0) * 0.4
-        head.append(ps2.ball(f"ew{k}", (x, y, z), (r, r * 0.8, r), white, seg=8, rings=6))
-        head.append(ps2.ball(f"ei{k}", (x, y - r * 0.7, z), (r * 0.55, r * 0.2, r * 0.55), iris, seg=6, rings=4))
-        head.append(ps2.ball(f"ep{k}", (x, y - r * 0.85, z), (r * 0.25, r * 0.12, r * 0.4), pupil, seg=5, rings=3))
-    rig(root, body, head, neck)
+def spade_tail(pts, r, skin, tip_m, size=0.07):
+    p = [V(q) for q in pts]
+    n = len(p)
+    out = [S.sweep("tail", p, [r * (1 - 0.75 * k / (n - 1)) for k in range(n)], skin, seg=7, sub=4)]
+    d = (p[-1] - p[-2]).normalized()
+    s = d.cross(V((0, 1, 0))).normalized()
+    out.append(S.sweep("tailtip", [p[-1] - d * 0.01, p[-1] + d * size * 0.35, p[-1] + d * size * 0.8, p[-1] + d * size * 1.9], [0.01, size, size * 0.6, 0], tip_m, seg=4, sub=1, flat=0.3, up=(0, 1, 0)))
+    return out
 
 
-def build_hooded(root):
-    robe = ps2.tmat("hd-robe", ps2.tex_cloth(31, (0.2, 0.2, 0.2), (0.05, 0.05, 0.05), 64, 0.3), double=True)
-    void = ps2.flat("hd-void", (0.0, 0.0, 0.0))
-    glow = ps2.flat("hd-eye", (0.5, 0.9, 1.0), emit=(0.4, 0.85, 1.0), strength=7.0)
-    bone = ps2.tmat("hd-bone", ps2.tex_bone(32, 64, 0.8))
-
-    body = []
-    r = ps2.tube("robe", (0, 0.05, 0.0), (0, 0.0, 1.6), 0.5, 0.26, robe, seg=11)
-    ps2.jitter(r, 0.03, 31)
-    body.append(r)
-    for k in range(7):  # yırtık etek uçları
-        a = k / 7 * math.tau
-        p = V((math.cos(a) * 0.48, math.sin(a) * 0.48 + 0.05, 0.05))
-        body.append(ps2.spike(f"rag{k}", p + V((0, 0, 0.15)), p + V((0, 0, -0.04)), 0.12, robe, seg=3))
-    body.append(ps2.ball("shoulders", (0, 0.0, 1.58), (0.34, 0.24, 0.16), robe, seg=9, rings=6))
-    for sx in (-1, 1):
-        wrist = V((sx * 0.22, EDGE + 0.05, TOP + 0.08))
-        body += ps2.limb(f"arm{sx}", [(sx * 0.32, 0.0, 1.5), (sx * 0.38, -0.25, 1.2), wrist], [0.1, 0.1, 0.12], robe, seg=6)
-        body += finger_claws(f"cl{sx}", wrist + V((0, -0.05, 0)), (sx * 0.2, -1, -0.4), 0.7, 0.13, 4, bone, bone)
-
-    neck = V((0, -0.02, 1.68))
-    head = [
-        ps2.ball("hood", (0, 0.02, 1.86), (0.2, 0.22, 0.24), robe, seg=9, rings=7),
-        ps2.spike("hoodtip", (0, 0.1, 1.98), (0, 0.32, 2.12), 0.12, robe, seg=5),
-        ps2.ball("face", (0, -0.12, 1.84), (0.13, 0.08, 0.16), void, seg=8, rings=6),
-        eye("eyeL", (-0.045, -0.19, 1.87), 0.014, glow), eye("eyeR", (0.045, -0.19, 1.87), 0.014, glow),
-    ]
-    rig(root, body, head, neck)
-
-
-def build_imp(root):
-    """Küçük, kanat çırparak havada duran imp. Gövde tezgâha yakın süzülür."""
-    skin = ps2.tmat("imp-skin", ps2.tex_skin(41, (0.85, 0.32, 0.12), (0.5, 0.1, 0.05), 64))
-    wing = ps2.tmat("imp-wing", ps2.tex_skin(42, (0.6, 0.15, 0.08), (0.3, 0.05, 0.02), 64), double=True)
-    horn_m = ps2.flat("imp-horn", (0.2, 0.12, 0.08))
-    eyem = ps2.flat("imp-eye", (1.0, 0.95, 0.3), emit=(1.0, 0.9, 0.2), strength=3.0)
-    pupil = ps2.flat("imp-pupil", (0.0, 0.0, 0.0))
-    void = ps2.flat("imp-mouth", (0.2, 0.0, 0.0))
-    tooth = ps2.flat("imp-tooth", (0.95, 0.92, 0.8))
-    oy = -0.3  # tezgâha doğru öne süzülür
-    body = [ps2.ball("torso", (0, oy, 1.28), (0.15, 0.12, 0.17), skin, seg=9, rings=7),
-            ps2.ball("belly", (0, oy - 0.06, 1.22), (0.12, 0.08, 0.1), skin, seg=8, rings=6)]
-    for sx in (-1, 1):
-        body += ps2.limb(f"leg{sx}", [(sx * 0.07, oy, 1.14), (sx * 0.1, oy - 0.08, 0.98), (sx * 0.09, oy - 0.02, 0.86)],
-                         [0.04, 0.03, 0.025], skin, seg=5)
-        wrist = V((sx * 0.22, EDGE + 0.02, TOP + 0.05))
-        body += ps2.limb(f"arm{sx}", [(sx * 0.13, oy, 1.36), (sx * 0.22, oy - 0.2, 1.22), wrist], [0.035, 0.03, 0.025], skin, seg=5)
-        body += finger_claws(f"cl{sx}", wrist, (sx * 0.1, -1, -0.3), 0.8, 0.07, 3, skin, horn_m)
-        # yarasa kanatları sırtta açık
-        r0 = V((sx * 0.08, oy + 0.1, 1.38))
-        j = V((sx * 0.38, oy + 0.2, 1.62))
-        tips = [V((sx * 0.6, oy + 0.22, 1.7)), V((sx * 0.62, oy + 0.22, 1.42)), V((sx * 0.42, oy + 0.18, 1.25))]
-        body += ps2.limb(f"wb{sx}", [r0, j], [0.025, 0.015], skin, seg=4)
-        for k, t in enumerate(tips):
-            body.append(ps2.tube(f"wf{sx}{k}", j, t, 0.012, 0.004, skin, seg=4))
-        body.append(membrane(f"wing{sx}", [j] + tips + [r0 + V((0, 0, -0.1))], wing))
-    # sivri kuyruk
-    body += ps2.limb("tail", [(0, oy + 0.1, 1.15), (0.05, oy + 0.3, 1.0), (0.15, oy + 0.4, 1.12)], [0.025, 0.018, 0.01], skin, seg=4)
-    body.append(ps2.spike("tailtip", (0.15, oy + 0.4, 1.12), (0.22, oy + 0.42, 1.2), 0.04, horn_m, seg=3))
-    neck = V((0, oy, 1.45))
-    head = [ps2.ball("head", (0, oy - 0.02, 1.6), (0.17, 0.15, 0.15), skin, seg=10, rings=8),
-            ps2.box("grin", (0, oy - 0.16, 1.54), (0.16, 0.02, 0.035), void, rot=(0.2, 0, 0))]
-    head += teeth("tu", (0, oy - 0.168, 1.557), 0.14, 8, 0.02, tooth, down=True, curve=0.08)
-    for sx in (-1, 1):
-        head.append(ps2.ball(f"eye{sx}", (sx * 0.065, oy - 0.13, 1.64), (0.045, 0.03, 0.05), eyem, seg=7, rings=5))
-        head.append(ps2.ball(f"pup{sx}", (sx * 0.065, oy - 0.16, 1.64), (0.012, 0.008, 0.03), pupil, seg=5, rings=3))
-        head.append(ps2.spike(f"ear{sx}", (sx * 0.14, oy, 1.62), (sx * 0.38, oy + 0.06, 1.72), 0.06, skin, seg=4))
-        head.append(ps2.spike(f"horn{sx}", (sx * 0.06, oy - 0.02, 1.73), (sx * 0.09, oy, 1.84), 0.025, horn_m, seg=4))
-    rig(root, body, head, neck)
+def beast_head(kind, skin, dark, bone, eye, c=(0, -0.03, 1.86), trim=None):
+    """Boğa ya da koç başı: (baş parçaları, çene parçaları, menteşe)."""
+    c = V(c)
+    long = 0.23 if kind == "bull" else 0.21
+    w = 1.0 if kind == "bull" else 0.82
+    P = lambda x, y, z: c + V((x, y, z))
+    skull = S.fuse("bskull", [
+        S.orb("a", P(0, 0.02, 0.03), (0.118 * w, 0.125, 0.115), skin, 12, 9),
+        S.sweep("b", [P(0, -0.03, 0.035), P(0, -0.13, -0.005), P(0, -long, -0.05)], [0.100 * w, 0.076 * w, 0.066 * w], skin, seg=10, sub=2),
+        S.orb("n", P(0, -long - 0.015, -0.055), (0.074 * w, 0.040, 0.046), skin, 10, 7),
+        *[S.orb(f"br{s}", P(s * 0.062 * w, -0.092, 0.062), (0.046, 0.040, 0.026), skin, 8, 6) for s in (-1, 1)],
+        *[S.orb(f"ck{s}", P(s * 0.075 * w, -0.04, -0.03), (0.045, 0.07, 0.06), skin, 8, 6) for s in (-1, 1)],
+    ], skin, voxel=0.013, tris=900, soft=3, tint=lambda co, n: (lambda k: (k, k * 0.95, k * 0.93))(lerp(1.0, 0.5, smoothstep(0.14, 0.27, c.y - co.y))))
+    head = [skull]
+    for s in (-1, 1):
+        e = P(s * 0.077 * w, -0.112, 0.036)
+        head.append(S.orb(f"eye{s}", e, (0.021, 0.018, 0.015), eye, 8, 5))
+        head.append(S.orb(f"nost{s}", P(s * 0.034 * w, -long - 0.047, -0.046), (0.014, 0.012, 0.010), S.dark(), 6, 5))
+        head.append(S.sweep(f"ear{s}", [P(s * 0.105 * w, 0.02, 0.035), P(s * 0.175 * w, 0.03, 0.025), P(s * 0.225 * w, 0.02, -0.02)], [0.020, 0.034, 0.0], skin, seg=6, sub=2, flat=0.45, up=(0, 1, 0)))
+        if kind == "bull":
+            pts = [P(s * 0.075, 0.0, 0.10), P(s * 0.17, 0.0, 0.125), P(s * 0.265, -0.03, 0.175), P(s * 0.285, -0.07, 0.275), P(s * 0.235, -0.09, 0.355)]
+            rad = [0.044, 0.043, 0.034, 0.021, 0.0]
+        else:
+            pts = [P(s * 0.05, 0.0, 0.10), P(s * 0.11, 0.07, 0.125), P(s * 0.155, 0.125, 0.04), P(s * 0.17, 0.075, -0.055), P(s * 0.18, -0.02, -0.045), P(s * 0.20, -0.045, 0.025), P(s * 0.225, -0.005, 0.055)]
+            rad = [0.042, 0.044, 0.040, 0.034, 0.026, 0.016, 0.0]
+        head.append(S.sweep(f"bhorn{s}", pts, rad, bone, seg=8, sub=4, tint=lambda q: (lambda k: (k, k * 0.96, k * 0.9))((1.0 - 0.5 * q ** 2) * (1 - 0.25 * (math.sin(q * 60) > 0.3)))))
+    for k in range(7):  # alın perçemi
+        a = lerp(-1, 1, k / 6)
+        head.append(S.sweep(f"tuft{k}", [P(a * 0.055, 0.0, 0.135), P(a * 0.07, -0.07, 0.115), P(a * 0.05, -0.125, 0.055)], [0.022, 0.022, 0], dark, seg=5, sub=2))
+    if trim:
+        head.append(S.ring("nosering", P(0, -long - 0.050, -0.088), 0.030, 0.006, trim, (0, 1, 0.2), seg=14, sides=5))
+    jaw = [S.sweep("jaw", [P(0, -0.02, -0.075), P(0, -0.12, -0.100), P(0, -long + 0.012, -0.108)], [0.056 * w, 0.047 * w, 0.034 * w], skin, seg=9, sub=2, flat=0.62)]
+    jaw += fang_row("jt", [P(x * w, -long + 0.018 - 0.004, -0.092) for x in (-0.026, -0.009, 0.009, 0.026)], 0.018, bone, down=False, r=0.007)
+    head.append(S.orb("mouthvoid", P(0, -0.11, -0.082), (0.040 * w, 0.085, 0.016), S.dark(), 8, 5))
+    if kind == "ram":
+        jaw += [S.sweep(f"goatee{k}", [P(x, -long + 0.03, -0.125), P(x * 1.4, -long + 0.02, -0.18), P(x * 0.6, -long + 0.04, -0.235)], [0.015, 0.014, 0], dark, seg=5, sub=2) for k, x in enumerate((-0.016, 0, 0.016))]
+    return head, jaw, P(0, 0.0, -0.06)
 
 
-def build_accountant(root):
-    """Takım elbiseli muhasebeci iblis: gözlük, kravat, elinde pano."""
-    skin = ps2.tmat("acc-skin", ps2.tex_skin(51, (0.45, 0.55, 0.62), (0.25, 0.3, 0.4), 64))
-    suit = ps2.tmat("acc-suit", ps2.tex_cloth(52, (0.12, 0.12, 0.16), (0.05, 0.05, 0.06), 64, 0.1))
-    shirt = ps2.flat("acc-shirt", (0.85, 0.85, 0.8))
-    tie = ps2.flat("acc-tie", (0.7, 0.05, 0.05))
-    horn_m = ps2.flat("acc-horn", (0.12, 0.1, 0.1))
-    hair = ps2.flat("acc-hair", (0.05, 0.05, 0.06), rough=0.3)
-    glass = ps2.flat("acc-glass", (0.08, 0.08, 0.08), metal=0.6, rough=0.3)
-    lens = ps2.flat("acc-lens", (0.6, 0.8, 0.9), emit=(0.3, 0.5, 0.6), strength=0.6)
-    eyem = ps2.flat("acc-eye", (1.0, 0.3, 0.1), emit=(1.0, 0.25, 0.05), strength=3.0)
-    board = ps2.tmat("acc-board", tex_board())
-    paper = ps2.flat("acc-paper", (0.92, 0.9, 0.82))
-    body = []
-    for sx in (-1, 1):
-        body += ps2.limb(f"leg{sx}", [(sx * 0.12, 0.0, 0.92), (sx * 0.13, 0.0, 0.48), (sx * 0.13, 0.02, 0.06)], [0.08, 0.07, 0.06], suit, seg=6)
-        body.append(ps2.box(f"shoe{sx}", (sx * 0.13, -0.04, 0.03), (0.1, 0.22, 0.06), hair))
-    body.append(ps2.tube("jacket", (0, 0.0, 0.88), (0, 0.0, 1.58), 0.26, 0.3, suit, seg=10))
-    body.append(ps2.box("shirt", (0, -0.24, 1.42), (0.14, 0.03, 0.3), shirt, rot=(-0.1, 0, 0)))
-    body.append(ps2.box("tie", (0, -0.265, 1.36), (0.05, 0.02, 0.34), tie, rot=(-0.1, 0, 0)))
-    body.append(ps2.box("knot", (0, -0.27, 1.54), (0.06, 0.03, 0.04), tie))
-    for sx in (-1, 1):
-        body.append(ps2.box(f"lapel{sx}", (sx * 0.1, -0.26, 1.46), (0.08, 0.02, 0.22), suit, rot=(-0.1, 0, sx * 0.35)))
-        body.append(ps2.ball(f"sh{sx}", (sx * 0.3, 0.0, 1.55), (0.1, 0.1, 0.08), suit))
-        wrist = V((sx * 0.3, EDGE - 0.08, TOP + 0.06))
-        body += ps2.limb(f"arm{sx}", [(sx * 0.32, 0.0, 1.52), (sx * 0.38, -0.25, 1.22), wrist], [0.07, 0.06, 0.05], suit, seg=6)
-        body.append(ps2.ball(f"hand{sx}", wrist + V((0, -0.05, 0)), (0.045, 0.06, 0.03), skin, seg=6, rings=4))
-    # pano sol elin altında, tezgâhta; sağ elde kalem
-    body.append(ps2.box("cboard", (-0.18, EDGE - 0.2, TOP + 0.01), (0.24, 0.32, 0.015), board))
-    body.append(ps2.box("cpaper", (-0.18, EDGE - 0.21, TOP + 0.02), (0.2, 0.26, 0.005), paper))
-    body.append(ps2.box("clip", (-0.18, EDGE - 0.07, TOP + 0.03), (0.08, 0.03, 0.02), glass))
-    body.append(ps2.tube("pen", (0.3, EDGE - 0.12, TOP + 0.06), (0.22, EDGE - 0.3, TOP + 0.02), 0.008, 0.005, hair, seg=4))
-    neck = V((0, -0.02, 1.62))
-    head = [ps2.tube("neck", (0, 0.0, 1.58), (0, -0.02, 1.7), 0.07, 0.07, skin),
-            ps2.ball("collar", (0, -0.01, 1.6), (0.11, 0.1, 0.04), shirt, seg=8, rings=4),
-            ps2.ball("head", (0, -0.04, 1.82), (0.12, 0.13, 0.15), skin, seg=9, rings=7),
-            ps2.ball("hair", (0, 0.0, 1.9), (0.125, 0.13, 0.09), hair, seg=9, rings=5),
-            ps2.box("mouth", (0, -0.165, 1.74), (0.06, 0.01, 0.01), hair),
-            ps2.box("bridge", (0, -0.17, 1.84), (0.03, 0.01, 0.008), glass)]
-    for sx in (-1, 1):
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.035, minor_radius=0.006, major_segments=10, minor_segments=3,
-                                         location=(sx * 0.05, -0.165, 1.84), rotation=(math.pi / 2, 0, 0))
-        o = bpy.context.active_object
-        o.data.materials.append(glass)
-        head.append(o)
-        head.append(ps2.ball(f"lens{sx}", (sx * 0.05, -0.162, 1.84), (0.032, 0.004, 0.032), lens, seg=8, rings=4))
-        head.append(eye(f"eye{sx}", (sx * 0.05, -0.15, 1.84), 0.014, eyem))
-        head.append(ps2.box(f"arm{sx}g", (sx * 0.12, -0.08, 1.85), (0.006, 0.16, 0.006), glass))
-        head.append(ps2.spike(f"horn{sx}", (sx * 0.08, -0.02, 1.95), (sx * 0.1, 0.0, 2.04), 0.022, horn_m, seg=4))
-    rig(root, body, head, neck)
+# ---------------------------------------------------------------- kızıl iblis
+
+def brute_body(skin, k=1.0, abs_=True):
+    """Kaslı, öne eğik gövde ve toynaklı ters bacaklar (kaynaşacak parçalar)."""
+    b = [S.loft("t", [(0, 0.03, 0.88, 0.19, 0.15), (0, 0.02, 1.02, 0.20, 0.155), (0, 0.0, 1.16, 0.185, 0.145), (0, -0.01, 1.34, 0.27, 0.19), (0, 0.0, 1.50, 0.33, 0.215), (0, 0.02, 1.62, 0.25, 0.18), (0, 0.0, 1.72, 0.12, 0.12)],
+                skin, seg=16, sub=2)]
+    for s in (-1, 1):
+        b.append(S.orb("pec", (s * 0.125, -0.135, 1.475), (0.140, 0.105, 0.100), skin, 10, 8))
+        b.append(S.orb("lat", (s * 0.245, 0.03, 1.38), (0.09, 0.13, 0.17), skin, 10, 8))
+        b.append(S.sweep("trap", [(s * 0.05, 0.03, 1.76), (s * 0.16, 0.04, 1.69), (s * 0.31, 0.01, 1.60)], [0.075, 0.09, 0.10], skin, seg=8, sub=2))
+        if abs_:
+            for z in (1.33, 1.235, 1.14):
+                b.append(S.orb("ab", (s * 0.058, -0.152, z), (0.050, 0.046, 0.040), skin, 8, 6))
+        hip, knee, hock, hoof = V((s * 0.12, 0.02, 0.93)), V((s * 0.215, -0.15, 0.62)), V((s * 0.215, 0.13, 0.32)), V((s * 0.235, -0.01, 0.10))
+        b.append(S.sweep("leg", [hip, hip.lerp(knee, 0.5) + V((s * 0.02, 0, 0)), knee, knee.lerp(hock, 0.45) + V((0, 0.02, 0)), hock, hoof], [0.135, 0.135, 0.090, 0.082, 0.052, 0.056], skin, seg=10, sub=2))
+    return b
 
 
-def tex_board(size=32):
-    return ps2.image("clipboard", size, lambda u, v: (0.45 + ps2.fbm(u, v, 5, 4, 2) * 0.15, 0.3, 0.15))
+def hooves(m, x=0.235, y=-0.02):
+    out = []
+    for s in (-1, 1):
+        for q in (-1, 1):
+            c = V((s * x + q * 0.032, y, 0))
+            out.append(S.sweep(f"hoof{s}{q}", [c + V((0, 0.02, 0.13)), c + V((0, 0.0, 0.07)), c + V((q * 0.006, -0.055, 0.0))], [0.036, 0.046, 0.058], m, seg=7, sub=2, flat=0.95))
+    return out
 
 
-def build_skeleton(root):
-    """Lanetli iskelet: kemikler, yırtık bez, yeşil göz ateşi."""
-    bone = ps2.tmat("sk-bone", ps2.tex_bone(61, 64, 0.6))
-    void = ps2.flat("sk-void", (0.0, 0.0, 0.0))
-    glow = ps2.flat("sk-eye", (0.4, 1.0, 0.3), emit=(0.3, 1.0, 0.2), strength=6.0)
-    rag = ps2.tmat("sk-rag", ps2.tex_cloth(62, (0.3, 0.26, 0.2), (0.1, 0.08, 0.05), 64, 0.4), double=True)
-    body = []
-    for sx in (-1, 1):
-        body += ps2.limb(f"leg{sx}", [(sx * 0.1, 0.0, 0.92), (sx * 0.11, -0.03, 0.5), (sx * 0.11, 0.02, 0.06)], [0.025, 0.022, 0.02], bone, seg=5)
-        body.append(ps2.box(f"foot{sx}", (sx * 0.11, -0.05, 0.02), (0.06, 0.16, 0.03), bone))
-    body.append(ps2.ball("pelvis", (0, 0.0, 0.95), (0.15, 0.08, 0.07), bone, seg=8, rings=5))
-    body.append(ps2.box("rag", (0, -0.07, 0.83), (0.3, 0.02, 0.24), rag, rot=(0.08, 0, 0)))
-    for k in range(10):  # omurga
-        body.append(ps2.ball(f"vert{k}", (0, 0.03, 1.0 + k * 0.055), (0.025, 0.025, 0.022), bone, seg=6, rings=3))
-    for k in range(6):  # kaburgalar
-        z = 1.25 + k * 0.055
-        w = 0.15 - abs(k - 2.5) * 0.012
-        for sx in (-1, 1):
-            body += ps2.limb(f"rib{k}{sx}", [(sx * 0.02, 0.03, z), (sx * w, -0.02, z - 0.02), (sx * w * 0.6, -0.12, z - 0.04)],
-                             [0.012, 0.012, 0.01], bone, seg=4)
-    body.append(ps2.tube("sternum", (0, -0.12, 1.22), (0, -0.12, 1.5), 0.015, 0.015, bone, seg=4))
-    for sx in (-1, 1):
-        body.append(ps2.ball(f"sh{sx}", (sx * 0.18, 0.02, 1.57), (0.04, 0.04, 0.035), bone))
-        body.append(ps2.tube(f"clav{sx}", (sx * 0.02, -0.05, 1.56), (sx * 0.18, 0.02, 1.57), 0.012, 0.012, bone, seg=4))
-        wrist = V((sx * 0.25, EDGE - 0.08, TOP + 0.05))
-        body += ps2.limb(f"arm{sx}", [(sx * 0.19, 0.02, 1.55), (sx * 0.3, -0.18, 1.25), wrist], [0.022, 0.02, 0.018], bone, seg=5)
-        body += finger_claws(f"cl{sx}", wrist, (sx * 0.1, -1, -0.3), 0.9, 0.09, 4, bone, bone)
-    neck = V((0, 0.0, 1.6))
-    head = [ps2.ball("skull", (0, -0.01, 1.76), (0.1, 0.11, 0.11), bone, seg=9, rings=7),
-            ps2.box("maxilla", (0, -0.08, 1.69), (0.09, 0.06, 0.04), bone),
-            ps2.box("jaw", (0, -0.07, 1.64), (0.085, 0.07, 0.025), bone),
-            ps2.box("nose", (0, -0.115, 1.72), (0.02, 0.01, 0.025), void)]
-    for sx in (-1, 1):
-        head.append(ps2.ball(f"sock{sx}", (sx * 0.038, -0.095, 1.765), (0.028, 0.015, 0.025), void, seg=6, rings=4))
-        head.append(ps2.ball(f"glow{sx}", (sx * 0.038, -0.105, 1.765), (0.01, 0.005, 0.01), glow, seg=5, rings=3))
-    for k in range(7):
-        head.append(ps2.box(f"tooth{k}", (-0.036 + k * 0.012, -0.11, 1.665), (0.008, 0.006, 0.014), bone))
-    rig(root, body, head, neck)
+def brute_arm(s, grip, d, skin, claw, k=1.0, palm=None):
+    sh = V((s * 0.36, 0.0, 1.56))
+    g = V(grip)
+    wrist = g - V(d).normalized() * 0.075
+    el = S.ik(sh, wrist, 0.33, 0.33, (s * 0.8, 0.5, -0.2))
+    arm = S.fuse(f"arm{s}", [
+        S.orb("delt", sh + V((s * 0.02, 0, 0.0)), (0.125 * k, 0.125 * k, 0.135 * k), skin, 10, 8),
+        S.sweep("up", [sh, sh.lerp(el, 0.5) + V((0, -0.015, 0)), el], [0.098 * k, 0.100 * k, 0.062 * k], skin, seg=10, sub=2),
+        S.sweep("fo", [el, el.lerp(wrist, 0.35), wrist, g], [0.062 * k, 0.084 * k, 0.050 * k, 0.050 * k], skin, seg=10, sub=2)],
+        skin, voxel=0.018, tris=620, tint=shade_body(0.6))
+    return [arm] + S.hand(f"hand{s}", g, d, palm or (0, 0.35, -1), skin, claw, size=1.55, curl=0.6, nail=0.055), sh, el, wrist
 
 
-def build_glutton(root):
-    """Obur: dev yeşil göbek, küçük kafa, dişler, boynuna önlük, elinde çatal."""
-    skin = ps2.tmat("gl-skin", ps2.tex_skin(71, (0.45, 0.62, 0.25), (0.25, 0.35, 0.1), 64, spots=0.2))
-    belly = ps2.tmat("gl-belly", ps2.tex_skin(72, (0.65, 0.72, 0.4), (0.4, 0.45, 0.2), 64))
-    bib = ps2.tmat("gl-bib", ps2.tex_cloth(73, (0.92, 0.9, 0.85), (0.6, 0.15, 0.05), 64, 0.45), double=True)
-    tusk = ps2.flat("gl-tusk", (0.92, 0.88, 0.72))
-    eyem = ps2.flat("gl-eye", (1.0, 0.5, 0.1), emit=(1.0, 0.45, 0.05), strength=3.0)
-    void = ps2.flat("gl-mouth", (0.2, 0.02, 0.02))
-    drool = ps2.flat("gl-drool", (0.6, 0.85, 0.7), rough=0.1)
-    steel = ps2.flat("gl-steel", (0.7, 0.7, 0.72), metal=0.8, rough=0.3)
-    body = []
-    for sx in (-1, 1):
-        body += ps2.limb(f"leg{sx}", [(sx * 0.25, 0.05, 0.6), (sx * 0.3, 0.0, 0.3), (sx * 0.28, 0.0, 0.05)], [0.14, 0.12, 0.1], skin, seg=7)
-    gut = ps2.ball("gut", (0, -0.05, 0.98), (0.55, 0.5, 0.5), skin, seg=12, rings=9)
-    body.append(gut)
-    body.append(ps2.ball("bellyfront", (0, -0.3, 0.92), (0.42, 0.25, 0.38), belly, seg=10, rings=7))
-    body.append(ps2.ball("navel", (0, -0.55, 0.88), (0.03, 0.01, 0.03), void, seg=5, rings=3))
-    body.append(ps2.ball("chest", (0, 0.0, 1.4), (0.4, 0.32, 0.25), skin, seg=10, rings=7))
-    body.append(ps2.box("bib", (0, -0.3, 1.32), (0.36, 0.02, 0.3), bib, rot=(0.35, 0, 0)))
-    for sx in (-1, 1):
-        wrist = V((sx * 0.45, EDGE - 0.05, TOP + 0.08))
-        body += ps2.limb(f"arm{sx}", [(sx * 0.42, 0.0, 1.45), (sx * 0.62, -0.35, 1.25), wrist], [0.1, 0.085, 0.07], skin, seg=6)
-        body.append(ps2.ball(f"fist{sx}", wrist, (0.07, 0.08, 0.06), skin, seg=7, rings=5))
-    # sağ elde çatal
-    f0 = V((0.45, EDGE - 0.05, TOP + 0.1))
-    body.append(ps2.tube("forkhandle", f0, f0 + V((-0.02, -0.05, 0.28)), 0.01, 0.008, steel, seg=4))
-    for k in range(3):
-        b = f0 + V((-0.02 + (k - 1) * 0.015, -0.05, 0.3))
-        body.append(ps2.tube(f"tine{k}", b, b + V((0, 0, 0.07)), 0.004, 0.003, steel, seg=3))
-    neck = V((0, -0.08, 1.58))
-    head = [ps2.ball("head", (0, -0.1, 1.7), (0.17, 0.16, 0.15), skin, seg=9, rings=7),
-            ps2.ball("jowl", (0, -0.18, 1.6), (0.19, 0.12, 0.09), skin, seg=9, rings=6),
-            ps2.box("mouth", (0, -0.29, 1.62), (0.18, 0.02, 0.03), void),
-            ps2.tube("drool", (0.06, -0.3, 1.6), (0.065, -0.31, 1.48), 0.012, 0.004, drool, seg=4)]
-    for sx in (-1, 1):
-        head.append(eye(f"eye{sx}", (sx * 0.06, -0.24, 1.75), 0.022, eyem))
-        head.append(ps2.spike(f"tusk{sx}", (sx * 0.08, -0.28, 1.61), (sx * 0.1, -0.3, 1.72), 0.022, tusk, seg=4))
-        head.append(ps2.spike(f"ear{sx}", (sx * 0.15, -0.08, 1.72), (sx * 0.24, -0.05, 1.78), 0.035, skin, seg=4))
-    rig(root, body, head, neck)
+def build_red_demon(key):
+    f = S.Figure(key)
+    skin = S.mat("rd-skin", (0.80, 0.17, 0.11), "hide", 11, color2=(0.42, 0.05, 0.05))
+    dark = S.mat("rd-dark", (0.17, 0.09, 0.09), "hair", 12, 32)
+    wing = S.mat("rd-wing", (0.62, 0.11, 0.08), "hide", 13, color2=(0.32, 0.03, 0.04), double=True)
+    bone = S.mat("rd-bone", (0.86, 0.78, 0.60), "bone", 14, 32)
+    black = S.mat("rd-black", (0.16, 0.11, 0.11), "bone", 17, 32)
+    iron = S.mat("rd-iron", (0.42, 0.41, 0.46), "metal", 15, 32, double=True)
+    leather = S.mat("rd-leather", (0.34, 0.20, 0.12), "cloth", 16, 32, double=True)
+    eye = S.glow("glow-rd", (1.0, 0.72, 0.12), 1.8)
+    ember = S.glow("glow-rdember", (1.0, 0.34, 0.05), 1.5)
+    f.add("Body", S.fuse("body", brute_body(skin), skin, voxel=0.016, tris=3000, soft=2, tint=shade_body(0.55)), hooves(black))
+    # kürklü peştemal, kemer ve kurukafa toka
+    for k in range(22):
+        a = k / 22 * TAU
+        d = V((math.sin(a), -math.cos(a) * 0.85, 0))
+        L = 0.24 + 0.09 * ((k * 5) % 3) / 2 + 0.12 * (abs(math.cos(a)) > 0.8)
+        p = d * 0.20 + V((0, 0.02, 1.02))
+        f.add("Body", S.sweep(f"fur{k}", [p, p + d * 0.06 + V((0, 0, -L * 0.5)), p + d * 0.055 + V((0, 0, -L))], [0.045, 0.042, 0], dark, seg=5, sub=2, uv=(2, 1)))
+    f.add("Body", S.loft("belt", [(0, 0.02, 0.995, 0.215, 0.175), (0, 0.02, 1.01, 0.232, 0.192), (0, 0.02, 1.065, 0.228, 0.188), (0, 0.02, 1.08, 0.205, 0.165)], leather, seg=18, cap=(False, False)))
+    f.add("Body", skull((0, -0.195, 1.035), 0.062, bone, ember))
+    f.add("Body", S.sweep("strap", [(0.27, 0.12, 1.66), (0.17, -0.17, 1.58), (0.0, -0.235, 1.42), (-0.16, -0.175, 1.22), (-0.21, -0.03, 1.08)], [0.030] * 5, leather, seg=6, sub=3, flat=0.4, up=(0, -1, 0)),
+          S.ring("strapring", (0.01, -0.245, 1.43), 0.045, 0.011, iron, (0, 1, -0.25), seg=12))
+    f.add("Body", spade_tail([(0, 0.17, 0.98), (0.04, 0.38, 0.78), (0.16, 0.55, 0.50), (0.38, 0.55, 0.36), (0.56, 0.42, 0.48)], 0.055, skin, black))
+    for k in range(6):  # sırt dikenleri
+        z = 1.08 + 0.115 * k
+        f.add("Body", S.sweep(f"spine{k}", [(0, 0.15 + 0.045 * math.sin(k), z), (0, 0.27, z + 0.05)], [0.030, 0], black, seg=5, sub=1))
+    for s in (-1, 1):
+        parts, sh, el, wr = brute_arm(s, (s * 0.47, -0.36, 1.03), (s * -0.02, -0.75, -0.65), skin, bone)
+        f.arm(s, parts)
+        a, b = el.lerp(wr, 0.25), el.lerp(wr, 0.9)
+        f.arm(s, S.sweep(f"brace{s}", [a, a.lerp(b, 0.5), b], [0.096, 0.080, 0.062], iron, seg=10, sub=2))
+        for q in range(3):
+            c = a.lerp(b, 0.15 + 0.32 * q)
+            f.arm(s, S.sweep(f"bspike{s}{q}", [c + V((s * 0.06, 0.01, 0)), c + V((s * 0.17, 0.04, 0.035))], [0.022, 0], iron, seg=5, sub=1))
+        f.pivot["ArmL" if s < 0 else "ArmR"] = sh
+        f.wing(s, S.bat_wing(s, (s * 0.10, 0.17, 1.56), skin, wing, span=1.02, lift=0.78, claw=black, tatter=0.10, seed=9 + s))
+        f.pivot["WingL" if s < 0 else "WingR"] = V((s * 0.10, 0.17, 1.56))
+    f.add("Body", A.pauldron(1, iron, iron, 1.45, 3, 3, at=(0.37, 0.0, 1.60)))
+    # baş: öne uzanmış, ağır kaşlı
+    face = S.Face((0, -0.12, 1.86), skin, w=0.112, d=0.130, h=0.150, jaw=0.12, brow=2.6, nose=0.8, cheek=2.0, chin=2.4, gaunt=1.2, lips=(0.45, 0.35, 0.35))
+    head, jaw, hinge = face.build(eye=eye, lid=0.62)
+    f.add("Head", S.sweep("neck", [(0, 0.03, 1.68), (0, -0.04, 1.78), (0, -0.09, 1.85)], [0.125, 0.100, 0.085], skin, seg=10, sub=2), head)
+    f.add("Head", A.horns(face, bone, [(0.07, 0.0, 0.03), (0.075, 0.01, 0.07), (0.035, -0.02, 0.12), (-0.03, -0.05, 0.12), (-0.05, -0.05, 0.06)], r=0.046, a=0.85, t=0.23, seg=8))
+    for s in (-1, 1):
+        e = face.at(s * 1.55, 0.44)
+        f.add("Head", S.sweep(f"pear{s}", [e, e + V((s * 0.07, 0.02, 0.03)), e + V((s * 0.17, 0.06, 0.08))], [0.026, 0.032, 0], skin, seg=6, sub=2, flat=0.4, up=(0, 1, 0)))
+        f.add("Head", S.sweep(f"browr{s}", [face.at(s * 0.10, 0.42, 0.004), face.at(s * 0.45, 0.36, 0.010), face.at(s * 0.95, 0.31, 0.006)], [0.016, 0.021, 0.004], black, seg=5, sub=2))
+        for q in range(2):
+            p = face.at(s * (0.25 + 0.3 * q), 0.93, 0)
+            f.add("Jaw", S.sweep(f"chinsp{s}{q}", [p, p + V((s * 0.01, -0.03, -0.07 + 0.02 * q))], [0.016, 0], black, seg=5, sub=1))
+    f.add("Head", fang_row("tu", [face.at(a, 0.655, 0.002) for a in (-0.42, -0.25, -0.08, 0.08, 0.25, 0.42)], 0.020, bone, big=(1, 4), r=0.008))
+    f.add("Jaw", fang_row("tl", [face.at(a, 0.675, 0.002) for a in (-0.5, -0.33, -0.12, 0.12, 0.33, 0.5)], 0.018, bone, down=False, big=(0, 5), r=0.009))
+    f.pivot["Jaw"], f.pivot["Head"] = hinge, V((0, -0.03, 1.74))
+    f.finish()
 
 
-def export(name, builder):
-    lib.reset()
-    root = lib.empty(name)
-    builder(root)
-    print(name, "üçgen:", ps2.tri_count(root))
-    lib.export_glb(os.path.join(lib.MODELS, f"{name}.glb"), root)
+def skull(c, r, bone, eye, k=1.0):
+    """Küçük kurukafa süsü."""
+    c = V(c)
+    out = [S.orb("skl", c, (r * 0.82, r * 0.72, r), bone, 9, 7), S.box("sklj", c + V((0, -r * 0.34, -r * 0.92)), (r * 0.85, r * 0.6, r * 0.5), bone, taper=1.2)]
+    for s in (-1, 1):
+        out.append(S.orb(f"skle{s}", c + V((s * r * 0.33, -r * 0.62, -r * 0.05)), (r * 0.22, r * 0.14, r * 0.25), eye or S.dark(), 6, 5))
+    return out
 
 
-def main():
-    only = os.environ.get("EW_ONLY")
-    builders = {
-        "red_demon": build_red_demon,
-        "eye_beast": build_eye_beast,
-        "hooded": build_hooded,
-        "imp": build_imp,
-    }
-    for name, b in builders.items():
-        if not only or only == name:
-            export(name, b)
+# ---------------------------------------------------------------- imp
 
+def build_imp(key):
+    f = S.Figure(key)
+    skin = S.mat("imp-skin", (0.92, 0.42, 0.14), "hide", 41, 32, color2=(0.68, 0.14, 0.06))
+    wing = S.mat("imp-wing", (0.62, 0.16, 0.10), "hide", 42, 32, double=True)
+    black = S.mat("imp-black", (0.20, 0.13, 0.12), "bone", 43, 32)
+    tooth = S.mat("imp-tooth", (0.95, 0.90, 0.76), "skin", 44, 16)
+    iron = S.mat("imp-iron", (0.48, 0.46, 0.50), "metal", 45, 32)
+    eye = S.glow("glow-imp", (1.0, 0.88, 0.18), 1.5)
+    y = -0.12
+    parts = [S.loft("t", [(0, y + 0.02, 1.05, 0.075, 0.07), (0, y, 1.13, 0.105, 0.10), (0, y - 0.01, 1.20, 0.105, 0.105), (0, y + 0.01, 1.30, 0.115, 0.085), (0, y + 0.02, 1.37, 0.08, 0.06), (0, y + 0.01, 1.42, 0.045, 0.045)], skin, seg=12, sub=2)]
+    for s in (-1, 1):  # karnına çekilmiş cılız bacaklar
+        kn = V((s * 0.15, y - 0.15, 1.00))
+        an = V((s * 0.13, y + 0.03, 0.88))
+        parts.append(S.sweep("leg", [(s * 0.06, y, 1.09), kn, an, an + V((s * 0.01, -0.06, -0.05))], [0.055, 0.036, 0.024, 0.026], skin, seg=8, sub=3))
+        for q in range(3):
+            t = an + V((s * 0.01 + (q - 1) * 0.022, -0.07, -0.055))
+            f.add("Body", S.sweep(f"toe{s}{q}", [t, t + V(((q - 1) * 0.02, -0.045, -0.005)), t + V(((q - 1) * 0.028, -0.075, -0.035))], [0.015, 0.012, 0], black, seg=5, sub=1))
+        sh = V((s * 0.115, y + 0.01, 1.345))
+        g = V((s * 0.27, y - 0.17, 1.16)) if s > 0 else V((s * 0.25, y - 0.20, 1.30))
+        d = V((0, -1, -0.1)) if s < 0 else V((0.1, -0.7, 0.2))
+        el = S.ik(sh, g - d.normalized() * 0.05, 0.155, 0.155, (s, 0.4, -0.6))
+        f.arm(s, S.sweep(f"arm{s}", [sh, el, g - d.normalized() * 0.05, g], [0.036, 0.026, 0.020, 0.022], skin, seg=7, sub=3))
+        if s < 0:
+            f.arm(s, S.hand("hl", g, d, (0, 0, -1), skin, black, size=0.85, curl=0.7, nail=0.05))
+        else:  # yaba
+            ax = V((0.22, -0.25, 1)).normalized()
+            f.arm(s, S.fist("hr", g, ax, V((0, 1, 0)), skin, r=0.016, size=0.7))
+            t = g + ax * 0.42
+            f.arm(s, S.sweep("shaft", [g - ax * 0.42, t], [0.011, 0.011], black, seg=6, sub=1))
+            u = ax.cross(V((0, 1, 0))).normalized()
+            for q in (-1, 0, 1):
+                f.arm(s, S.sweep(f"tine{q}", [t, t + u * q * 0.065 + ax * 0.03, t + u * q * 0.062 + ax * 0.17], [0.012, 0.012, 0], iron, seg=5, sub=2))
+        f.pivot["ArmL" if s < 0 else "ArmR"] = sh
+        f.wing(s, S.bat_wing(s, (s * 0.05, y + 0.09, 1.32), skin, wing, span=0.50, lift=0.66, fingers=4, claw=black, seed=3))
+        f.pivot["WingL" if s < 0 else "WingR"] = V((s * 0.05, y + 0.09, 1.32))
+    f.add("Body", S.fuse("body", parts, skin, voxel=0.013, tris=1000, tint=shade_body(0.65)))
+    f.add("Body", spade_tail([(0, y + 0.07, 1.08), (-0.05, y + 0.24, 0.98), (-0.20, y + 0.32, 0.92), (-0.34, y + 0.26, 1.04), (-0.32, y + 0.22, 1.18)], 0.024, skin, black, 0.045))
+    # kocaman kafa: sırıtış, iri göz, yarasa kulak
+    c = V((0, y - 0.03, 1.58))
+
+    def bump(d):
+        return 1 + 0.10 * gauss(d.z + 0.2, 0.3) * gauss(abs(d.x) - 0.65, 0.3) - 0.06 * gauss(d.z + 0.75, 0.3)
+
+    f.add("Head", S.orb("skull", c, (0.180, 0.155, 0.155), skin, 18, 13, bump=bump, tint=lambda t: (lerp(1, 0.86, t),) * 3))
+    f.add("Head", S.sweep("nose", [c + V((0, -0.14, 0.005)), c + V((0, -0.195, -0.005)), c + V((0, -0.245, -0.045))], [0.028, 0.022, 0], skin, seg=6, sub=2))
+    for s in (-1, 1):
+        e = c + V((s * 0.075, -0.128, 0.030))
+        f.add("Head", S.orb(f"eye{s}", e, (0.052, 0.032, 0.056), eye, 10, 7), S.orb(f"pup{s}", e + V((-s * 0.008, -0.029, -0.004)), (0.011, 0.008, 0.032), S.dark(), 6, 5),
+              S.sweep(f"browr{s}", [c + V((s * 0.022, -0.158, 0.052)), c + V((s * 0.08, -0.150, 0.098)), c + V((s * 0.15, -0.095, 0.115))], [0.017, 0.022, 0.005], skin, seg=5, sub=2, tint=lambda t: (0.6, 0.5, 0.5)))
+        b = c + V((s * 0.155, 0.01, 0.03))
+        P = [[b + V((s * u * 0.25, 0.05 * u - 0.03 * math.sin(v * math.pi) * (1 - u), (0.13 * u) + (v - 0.45) * 0.135 * (1 - u) ** 0.7)) for v in (0, 0.25, 0.5, 0.75, 1)] for u in (0, 0.25, 0.5, 0.75, 1)]
+        f.add("Head", S.grid(f"ear{s}", P, wing, tint=lambda i, j: (1.25, 1.1, 1.0) if j in (0, 4) else (0.85, 0.8, 0.8)))
+        f.add("Head", S.sweep(f"horn{s}", [c + V((s * 0.075, -0.03, 0.135)), c + V((s * 0.10, -0.03, 0.20)), c + V((s * 0.085, -0.06, 0.255))], [0.027, 0.018, 0], black, seg=6, sub=3))
+    grin = [c + V((math.sin(a) * 0.150, -math.cos(a) * 0.148, -0.058 + 0.045 * abs(math.sin(a)) ** 1.5)) for a in (-0.95, -0.7, -0.45, -0.2, 0, 0.2, 0.45, 0.7, 0.95)]
+    f.add("Head", S.sweep("grin", grin, [0.004] + [0.019] * 7 + [0.004], S.dark(), seg=6, sub=2))
+    f.add("Head", fang_row("tu", [p + V((0, -0.012, 0.014)) for p in grin[1:-1]], 0.024, tooth, big=(0, 6), r=0.011))
+    f.add("Jaw", S.sweep("chin", [p + V((0, 0.014, -0.032)) for p in grin], [0.006] + [0.024] * 7 + [0.006], skin, seg=7, sub=2),
+          fang_row("tl", [(a + b) / 2 + V((0, -0.010, -0.018)) for a, b in zip(grin[1:-2], grin[2:-1])], 0.020, tooth, down=False, r=0.010))
+    f.pivot["Jaw"], f.pivot["Head"] = c + V((0, -0.02, -0.03)), V((0, y + 0.01, 1.42))
+    f.finish()
+
+
+# ---------------------------------------------------------------- gölge büyücüsü
+
+def build_hooded(key):
+    f = S.Figure(key)
+    o = dict(A.BASE, key=key, seed=31)
+    robe = S.mat("hd-robe", (0.20, 0.19, 0.27), "cloth", 31, double=True)
+    inner = S.mat("hd-inner", (0.13, 0.30, 0.36), "cloth", 33, 32, double=True)
+    bone = S.mat("hd-bone", (0.82, 0.78, 0.66), "bone", 32, 32)
+    iron = S.mat("hd-iron", (0.45, 0.50, 0.56), "metal", 34, 32, double=True)
+    glow = S.glow("glow-hd", (0.25, 0.88, 1.0), 1.7)
+    f.add("Body", A.torso(o, robe, grow=0.01, hi=1.6), A.robe(o, robe, None, ragged=0.30, hem=0.16, flare=1.10, folds=8))
+    f.add("Body", A.mantle(robe, iron, w=0.30, z=1.36), A.belt(o, iron, glow))
+    for k in range(12):  # zemini yalayan duman gibi paçavralar
+        a = k * TAU / 12 + 0.2
+        d = V((math.sin(a), -math.cos(a), 0))
+        s = V((d.y, -d.x, 0))
+        f.add("Body", S.sweep(f"wisp{k}", [d * 0.32 + V((0, 0.03, 0.40)), d * 0.40 + V((0, 0.05, 0.17)), d * 0.47 + s * 0.05 + V((0, 0.08, 0.05)), d * (0.58 + 0.06 * (k % 3)) + s * 0.14 + V((0, 0.12, 0.03 + 0.03 * (k % 2)))],
+                              [0.05, 0.075, 0.05, 0], robe if k % 3 else inner, seg=5, sub=3, flat=0.3, up=d))
+    f.add("Body", [S.sweep(f"stole{s}", [(s * 0.075, 0.02, 1.67), (s * 0.10, -0.205, 1.45), (s * 0.095, -0.215, 1.10), (s * 0.12, -0.265, 0.62), (s * 0.13, -0.30, 0.42)], [0.035, 0.040, 0.040, 0.046, 0.040], inner, seg=5, sub=3, flat=0.2, up=(0, -1, 0)) for s in (-1, 1)])
+    for s in (-1, 1):
+        for q, z in enumerate((1.34, 1.18, 0.86, 0.68)):
+            f.add("Body", S.orb(f"rune{s}{q}", (s * 0.102, lerp(-0.222, -0.262, max(0, (1.1 - z) / 0.5)), z), (0.010, 0.008, 0.024), glow, 5, 4))
+    for s in (-1, 1):
+        g = V((s * 0.30, -0.36, 1.24 if s > 0 else 1.14))
+        d = V((0.0, -0.8, 0.55)) if s > 0 else V((0, -1, 0.05))
+        f.arm(s, A.arm(s, g, bone, sleeve=robe, axis=(0, 0, 1), wide=1.5, open_hand=(d, (0, 0.5, 1)), claw=bone, thick=0.62))
+        f.pivot["ArmL" if s < 0 else "ArmR"] = V((s * 0.235, 0, 1.525))
+    c = V((0.30, -0.40, 1.41))  # gölge küresi ve halkası
+    f.arm(1, S.orb("orb", c, 0.055, glow, 10, 7), *[S.sweep(f"orbf{k}", [c + V((math.cos(a), math.sin(a), 0)) * 0.05, c + V((math.cos(a + 0.7) * 0.10, math.sin(a + 0.7) * 0.10, 0.04)), c + V((math.cos(a + 1.5) * 0.09, math.sin(a + 1.5) * 0.09, 0.12))], [0.02, 0.018, 0], inner, seg=5, sub=3) for k, a in enumerate((0, 1.57, 3.14, 4.71))])
+    lan = V((-0.30, -0.44, 0.90))  # sol elde fener
+    f.arm(-1, A.chain([V((-0.30, -0.42, 1.12)), lan + V((0, 0, 0.11))], 0.014, iron, 0.004, 6), S.orb("lampfire", lan, (0.036, 0.036, 0.055), glow, 7, 6),
+          S.lathe("lamptop", [(0, 0.115), (0.02, 0.10), (0.062, 0.065), (0.055, 0.055)], lan, (0, 0, 1), iron, seg=6), S.lathe("lampbot", [(0.055, -0.055), (0.058, -0.072), (0.02, -0.09), (0, -0.10)], lan, (0, 0, 1), iron, seg=6),
+          *[S.sweep(f"lampbar{k}", [lan + V((math.cos(a) * 0.052, math.sin(a) * 0.052, -0.06)), lan + V((math.cos(a) * 0.052, math.sin(a) * 0.052, 0.06))], [0.006, 0.006], iron, seg=4, sub=1) for k, a in enumerate(j * TAU / 6 for j in range(6))])
+    face = S.Face((0, -0.045, 1.86), S.dark(), w=0.105, d=0.09)
+    f.add("Head", A.hood(face, robe, deep=1.4), S.orb("voidface", face.c + V((0, 0.0, 0)), (0.098, 0.098, 0.15), S.dark(), 10, 8))
+    for s in (-1, 1):
+        e = face.c + V((s * 0.040, -0.098, 0.018))
+        f.add("Head", S.sweep(f"eye{s}", [e + V((-s * 0.020, 0, -0.008)), e, e + V((s * 0.026, 0.008, 0.014))], [0.003, 0.012, 0.0], glow, seg=6, sub=2))
+    k = Matrix.Translation(V((0, 0, 1.70))) @ Matrix.Scale(1.18, 4) @ Matrix.Translation(-V((0, 0, 1.72)))
+    f.pivot["Head"] = V((0, 0, 1.70))
+    f.transform(k, ("Head",))
+    f.finish()
+
+
+# ---------------------------------------------------------------- çok gözlü
+
+def build_eye_beast(key):
+    f = S.Figure(key)
+    hide = S.mat("eb-hide", (0.52, 0.30, 0.56), "hide", 21, color2=(0.26, 0.10, 0.32))
+    gum = S.mat("eb-gum", (0.70, 0.26, 0.36), "skin", 22, 32)
+    white = S.mat("eb-white", (0.95, 0.90, 0.74), "skin", 23, 16)
+    tooth = S.mat("eb-tooth", (0.92, 0.86, 0.68), "bone", 24, 32)
+    claw = S.mat("eb-claw", (0.20, 0.14, 0.17), "bone", 25, 32)
+    iris = S.glow("glow-eb", (1.0, 0.58, 0.08), 1.4)
+    red = S.glow("glow-ebr", (1.0, 0.20, 0.10), 1.4)
+    parts = [S.orb("bulk", (0, 0.08, 1.00), (0.55, 0.50, 0.47), hide, 16, 12), S.orb("brow", (0, -0.20, 1.22), (0.40, 0.25, 0.20), hide, 12, 9), S.orb("hump", (0, 0.28, 1.20), (0.40, 0.30, 0.30), hide, 12, 9)]
+    for s in (-1, 1):
+        parts.append(S.orb("cheek", (s * 0.36, -0.20, 0.88), (0.18, 0.22, 0.22), hide, 10, 8))
+        for fy, x in ((-0.16, 0.44), (0.36, 0.42)):  # fil gibi dört bacak
+            parts.append(S.sweep("leg", [(s * 0.30, fy * 0.6, 0.78), (s * (x + 0.06), fy, 0.48), (s * x, fy - 0.03, 0.22), (s * (x + 0.02), fy - 0.05, 0.05)], [0.20, 0.165, 0.110, 0.135], hide, seg=10, sub=2))
+            for q in range(3):
+                c = V((s * (x + 0.02) + (q - 1) * 0.085, fy - 0.15 + 0.02 * abs(q - 1), 0.045))
+                f.add("Body", S.sweep(f"claw{s}{fy}{q}", [c + V((0, 0.05, 0.03)), c + V((0, -0.03, 0.01)), c + V(((q - 1) * 0.02, -0.09, -0.04))], [0.045, 0.036, 0], claw, seg=6, sub=2))
+    f.add("Body", S.fuse("body", parts, hide, voxel=0.030, tris=2600, tint=shade_body(0.6)))
+    for k in range(13):  # sırt boyunca dikenler
+        a = lerp(-0.95, 0.95, (k % 5) / 4) if k < 5 else lerp(-0.7, 0.7, (k - 5) % 4 / 3) if k < 9 else lerp(-0.5, 0.5, (k - 9) / 3)
+        row = 0 if k < 5 else 1 if k < 9 else 2
+        b = V((math.sin(a) * 0.42, 0.12 + 0.18 * row, 1.42 - 0.10 * row - 0.16 * a * a))
+        d = V((math.sin(a) * 0.5, 0.35 + 0.3 * row, 1)).normalized()
+        f.add("Body", S.sweep(f"spk{k}", [b - d * 0.04, b + d * 0.11, b + d * 0.27 + V((0, 0.06, 0))], [0.052, 0.034, 0], claw, seg=6, sub=2))
+    for s in (-1, 1):  # öne uzanan iki cılız pençe
+        sh, g = V((s * 0.45, -0.18, 1.02)), V((s * 0.47, -0.62, 0.74))
+        d = V((-s * 0.25, -0.7, -0.4))
+        el = S.ik(sh, g - d.normalized() * 0.06, 0.30, 0.30, (s, 0.0, 0.7))
+        f.arm(s, S.sweep(f"arm{s}", [sh, el, g - d.normalized() * 0.06, g], [0.080, 0.056, 0.038, 0.036], hide, seg=8, sub=3), S.hand(f"h{s}", g, d, (0, 0.3, -1), hide, claw, size=1.3, n=3, curl=0.7, nail=0.07))
+        f.pivot["ArmL" if s < 0 else "ArmR"] = sh
+    # ağız: üst dudak, boşluk, dişler; alt çene ayrı eklem
+    A_ = [lerp(-1.05, 1.05, k / 12) for k in range(13)]
+    lip = [V((math.sin(a) * 0.40, -0.10 - math.cos(a) * 0.40, 0.93 + 0.05 * math.cos(a * 1.6))) for a in A_]
+    f.add("Head", S.orb("mouthvoid", (0, -0.22, 0.83), (0.36, 0.26, 0.12), S.dark(), 14, 8), S.sweep("lip", lip, [0.03] + [0.058] * 11 + [0.03], hide, seg=8, sub=2), S.sweep("gumu", [p + V((0, 0.012, -0.040)) for p in lip], [0.02] + [0.032] * 11 + [0.02], gum, seg=6, sub=1))
+    f.add("Head", fang_row("tu", [p + V((0, -0.008, -0.055)) for p in lip[1:-1]], 0.085, tooth, big=(1, 5, 9), r=0.027))
+    low = [p + V((0, 0.02, -0.225)) for p in lip]
+    f.add("Jaw", S.sweep("jaw", low, [0.05] + [0.088] * 11 + [0.05], hide, seg=9, sub=2), S.sweep("guml", [p + V((0, -0.004, 0.066)) for p in low], [0.02] + [0.032] * 11 + [0.02], gum, seg=6, sub=1),
+          fang_row("tl", [(a + b) / 2 + V((0, -0.010, 0.080)) for a, b in zip(low[:-1], low[1:])], 0.075, tooth, down=False, big=(2, 9), r=0.024),
+          S.sweep("tongue", [(0, -0.12, 0.78), (0.02, -0.36, 0.80), (0.05, -0.52, 0.76), (0.09, -0.62, 0.62)], [0.09, 0.085, 0.065, 0.02], gum, seg=8, sub=3, flat=0.4))
+    f.add("Jaw", S.orb("jawfloor", (0, -0.20, 0.72), (0.34, 0.26, 0.07), gum, 12, 6))
+
+    def eyeball(c, r, d, m=iris, lid=True):
+        c, d = V(c), V(d).normalized()
+        g = [S.orb("ew", c, r, white, 16, 12), S.orb("ei", c + d * r * 0.72, (r * 0.58, r * 0.58, r * 0.36), m, 10, 6, rot=S.aim(d)), S.orb("ep", c + d * r * 1.02, (r * 0.17, r * 0.40, r * 0.12), S.dark(), 7, 5, rot=S.aim(d))]
+        if lid:
+            up = V((0, 0.35, 1)).normalized()
+            g.append(S.ring("lid", c + d * r * 0.24, r * 1.02, r * 0.24, hide, d, seg=20, sides=7))
+            g.append(S.orb("lidtop", c + up * r * 0.42 - d * r * 0.06, (r * 1.08, r * 1.02, r * 0.72), hide, 10, 7))
+        return g
+
+    f.add("Head", eyeball((0, -0.43, 1.17), 0.150, (0, -1, 0.02)))
+    for s in (-1, 1):
+        for c, r, m in (((s * 0.245, -0.38, 1.10), 0.075, iris), ((s * 0.215, -0.36, 1.30), 0.068, iris), ((s * 0.385, -0.28, 1.18), 0.058, red), ((s * 0.375, -0.24, 1.02), 0.042, red)):
+            f.add("Head", eyeball(c, r, (s * 0.35, -1, 0.05), m))
+        for q, (x, h, b) in enumerate(((0.12, 1.72, 0.05), (0.30, 1.60, 0.20))):  # saplı gözler
+            top = V((s * (x + 0.10), -0.14 - 0.06 * q, h))
+            f.add("Head", S.sweep(f"stalk{s}{q}", [(s * x * 0.8, 0.02, 1.36), (s * (x + b), 0.02, lerp(1.36, h, 0.5)), top], [0.055, 0.032, 0.036], hide, seg=7, sub=3), eyeball(top, 0.052, (s * 0.2, -1, 0), red if q else iris))
+    f.pivot["Head"], f.pivot["Jaw"] = V((0, 0.05, 1.02)), V((0, -0.02, 0.86))
+    f.finish()
+
+
+BUILDERS = {"red_demon": build_red_demon, "eye_beast": build_eye_beast, "hooded": build_hooded, "imp": build_imp}
 
 if __name__ == "__main__":
-    main()
+    S.run(BUILDERS)
