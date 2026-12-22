@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import sys
 import time
 
 
@@ -56,4 +57,6 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     raise SystemExit(main())
