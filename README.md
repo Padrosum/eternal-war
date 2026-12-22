@@ -8,7 +8,7 @@
 > you get to roll. Releases ship as a Linux AppImage and a Windows installer, built by CI on
 > every tag, and include local multiplayer over LAN.
 >
-> - **Status:** v1.2.0 — the Third Age, with sieges, capital upgrades and a 3D map editor.
+> - **Status:** v1.3.0 — the Living Battlefield: new attack and death animations, particles, dynamic lights, sky layers and the Ages Gallery.
 >   [Release notes (Turkish)](docs/surum-notlari/v1.2.0.md)
 > - **Roadmap:** [ROADMAP.md](ROADMAP.md) — what is done and what is next.
 > - **Download:** [Releases](https://github.com/Padrosum/eternal-war/releases)
