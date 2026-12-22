@@ -32,6 +32,8 @@ pub struct DiceShow {
     settled: bool,
     /// Yapay zekânın zarları daha çabuk akar.
     pub speed: f32,
+    /// Vuruş duraklaması: darbe karesinde zar saati kısa süre durur.
+    freeze: f32,
 }
 
 impl DiceShow {
@@ -162,7 +164,11 @@ pub fn run(
         show.settled = false;
         sfx.play(Cue::Dice, 0.7, 1.0);
     }
-    show.t += time.delta_secs() * show.speed.max(0.1);
+    if show.freeze > 0.0 {
+        show.freeze -= time.delta_secs();
+    } else {
+        show.t += time.delta_secs() * show.speed.max(0.1);
+    }
     let t = show.t;
     if !show.settled && t >= TUMBLE {
         show.settled = true;
@@ -171,17 +177,30 @@ pub fn run(
             sfx.play(if damage > 0 { Cue::Hit } else { Cue::Block }, 0.8, 1.0);
             // darbe alan sarsılır
             let c = show.combat().expect("çarpışma");
-            let victim = if show.stage == 0 { c.defender } else { c.attacker };
+            let (ranged, attacker, defender) = (c.ranged, c.attacker, c.defender);
+            let victim = if show.stage == 0 { defender } else { attacker };
             if damage > 0
                 && let Some((e, _)) = views.iter().find(|(_, v)| v.id == victim)
             {
-                commands.entity(e).insert(Shake(0.35));
+                commands.entity(e).insert(Shake(0.0));
             }
             if damage > 0 {
                 fx.push(crate::fx::Fx::Hit {
                     unit: victim,
                     amount: damage,
                 });
+                // vuruş duraklaması: ağır darbe biraz daha uzun durur
+                show.freeze = (0.05 + 0.02 * damage.min(3) as f32) * crate::anim::juice();
+            }
+            if !ranged {
+                let striker = if show.stage == 0 { attacker } else { defender };
+                fx.push(crate::fx::Fx::Slash { striker, victim });
+            }
+            // isabet eden zarlardan kıvılcım
+            for (_, d, tr) in &dice {
+                if d.hit {
+                    fx.push(crate::fx::Fx::Sparks(tr.translation));
+                }
             }
             let _ = killed;
         }

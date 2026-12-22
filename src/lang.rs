@@ -421,6 +421,13 @@ pub fn skill(k: Kind) -> Option<&'static str> {
 }
 
 pub fn unit_title(b: &crate::sim::battle::Battle, k: Kind) -> &'static str {
+    if b.setup.is_leader(k) {
+        match k {
+            Kind::Baal => return tr("Uruk Lideri Baal", "Baal of Uruk"),
+            Kind::Semyaza => return tr("Gözcübaşı Semyaza", "Watcher Chief Semyaza"),
+            _ => {}
+        }
+    }
     if b.setup.chapter >= 4 {
         match k {
             Kind::Guard => tr("Aram mızraklısı", "Aram spearman"),
@@ -449,15 +456,15 @@ pub fn chapter(n: u8, mission: crate::sim::orders::Mission) -> (&'static str, &'
         4 if mission == Crown => (
             tr("ÜÇÜNCÜ ÇAĞ · ARAM", "THIRD AGE · ARAM"),
             tr(
-                "Tufandan sağ kalanlar bir kral arıyor. Aram adına üç kentten ikisini tut.",
-                "The survivors seek a king. Hold two cities for Aram.",
+                "Baal, Uruk'u topladı. Michael ile Aram adına üç kentten ikisini tut.",
+                "Baal has rallied Uruk. Hold two cities for Aram with Michael.",
             ),
         ),
         4 => (
             tr("ÜÇÜNCÜ ÇAĞ · URUK", "THIRD AGE · URUK"),
             tr(
-                "Devler geçidi kapattı. On iki tur içinde doğu kalesine gir.",
-                "Giants barred the pass. Take the eastern keep in twelve rounds.",
+                "Baal'in devleri geçidi kapattı. On iki tur içinde doğu kalesine gir.",
+                "Baal's giants barred the pass. Take the eastern keep in twelve rounds.",
             ),
         ),
         5 if mission == Gate => (
@@ -491,8 +498,8 @@ pub fn chapter(n: u8, mission: crate::sim::orders::Mission) -> (&'static str, &'
         1 => (
             tr("I · GÖZCÜLER", "I · WATCHERS"),
             tr(
-                "Gözcüler yeryüzüne indi. Batı kapısını sekiz tur tut.",
-                "The Watchers descend. Guard the western gate for eight rounds.",
+                "Semyaza'nın Gözcüleri saldırıyor. Michael ile batı kapısını sekiz tur tut.",
+                "Semyaza's Watchers attack. Hold the western gate with Michael for eight rounds.",
             ),
         ),
         2 => (

@@ -45,7 +45,7 @@ fn attack_score(b: &Battle, u: &Unit, at: Hex, e: &Unit) -> f32 {
     if s.hero {
         score += 8.0;
     }
-    if e.kind.is_leader() {
+    if b.setup.is_leader(e.kind) {
         score += 12.0;
     }
     let melee = at.distance(e.hex) <= 1;
@@ -57,7 +57,7 @@ fn attack_score(b: &Battle, u: &Unit, at: Hex, e: &Unit) -> f32 {
     if let Some(t) = b.map.get(&at) {
         score += t.def_bonus() as f32 * 2.0;
     }
-    if u.kind.is_leader() && !kill {
+    if b.setup.is_leader(u.kind) && !kill {
         score -= 10.0;
     }
     if u.kind.stats().range > 1 && melee {
@@ -77,13 +77,13 @@ fn goal(b: &Battle, u: &Unit) -> Option<Hex> {
         .min_by_key(|e| (e.hex.distance(u.hex), e.id))
         .map(|e| e.hex);
     if let Some(t) = b.throne()
-        && !u.kind.is_leader()
+        && !b.setup.is_leader(u.kind)
         && b.unit_at(t).is_none_or(|o| o.side != u.side)
         && (u.hex.distance(t) <= 4 || b.unit_at(t).is_some_and(|o| o.side != u.side))
     {
         return Some(t);
     }
-    if u.kind.is_leader() || u.kind.stats().ability == Ability::Heal {
+    if b.setup.is_leader(u.kind) || u.kind.stats().ability == Ability::Heal {
         // komutan ve şifacı ordunun ortasında kalır
         let mates: Vec<&Unit> = b.alive(u.side).filter(|o| o.id != u.id).collect();
         if !mates.is_empty() {
@@ -93,7 +93,7 @@ fn goal(b: &Battle, u: &Unit) -> Option<Hex> {
             });
             let (cx, cz) = (x / mates.len() as f32, z / mates.len() as f32);
             // komutan ordunun iki karo gerisinde, kendi kıyısına doğru durur
-            let back = if u.kind.is_leader() {
+            let back = if b.setup.is_leader(u.kind) {
                 if u.side == Side::Heaven { -2.0 * SQRT3 } else { 2.0 * SQRT3 }
             } else {
                 0.0
@@ -111,7 +111,7 @@ pub fn next_action(b: &Battle) -> Action {
     let side = b.active;
     let mut units: Vec<&Unit> = b.alive(side).filter(|u| !u.attacked).collect();
     // menzilliler önce atar, komutanlar en son yürür
-    units.sort_by_key(|u| (u.kind.is_leader(), u.kind.stats().range == 1, u.id));
+    units.sort_by_key(|u| (b.setup.is_leader(u.kind), u.kind.stats().range == 1, u.id));
 
     if side == Side::Heaven
         && let Some(u) = units.iter().find(|u| u.doubt >= 3)

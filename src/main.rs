@@ -8,10 +8,13 @@
 //! Görüntü Infernal Till'in PS2 hattı ve modelleriyle.
 
 macro_rules! localized {($tr:literal,$en:literal $(,$arg:expr)* $(,)?)=>{if crate::lang::en(){format!($en $(,$arg)*)}else{format!($tr $(,$arg)*)}};}
+mod anim;
 mod board;
 mod dice;
 mod duel;
 mod league;
+mod sky;
+mod lights;
 mod options;
 // Blender'ın yazdığı yüz dönmeleri: 0.707107 gibi değerler sabit değil, ölçümdür.
 #[allow(clippy::approx_constant)]
@@ -20,6 +23,7 @@ mod fx;
 mod harita;
 mod hud;
 mod kitap;
+mod lake;
 mod lang;
 mod lore;
 mod menu;
@@ -299,6 +303,7 @@ fn main() {
     .init_resource::<LastCombat>()
     .init_resource::<dice::DiceShow>()
     .init_resource::<board::CamRig>()
+    .init_resource::<board::Focus>()
     .init_resource::<board::Weather>()
     .init_resource::<fx::FxQueue>()
     .add_systems(
@@ -311,6 +316,7 @@ fn main() {
             sefer::setup,
             kitap::setup,
             fx::setup,
+            lake::setup,
             sound::setup,
         )
             .chain(),
@@ -332,6 +338,8 @@ fn main() {
                 board::walk,
                 board::sync_units,
                 board::marks,
+                lake::spawn,
+                lake::animate,
             )
                 .chain()
                 .run_if(options::closed),
@@ -348,15 +356,27 @@ fn main() {
                 menu::editor,
                 sefer::show,
                 kitap::show,
-                fx::spawn,
-                fx::particles,
-                fx::blood_rain,
+                (
+                    fx::spawn,
+                    fx::particles,
+                    fx::shapes,
+                    fx::ambient,
+                    fx::kick_camera,
+                    fx::halos,
+                    fx::threats,
+                    fx::captures,
+                    fx::blood_rain,
+                )
+                    .chain(),
+                lights::drive,
                 sound::play,
             )
                 .chain(),
         )
             .chain(),
     )
+    .add_systems(Startup, sky::setup)
+    .add_systems(Update, sky::update)
     .add_systems(Update, (shot_capture, tick_banner, options::hints));
     if let Some(r) = recording {
         rec::install(&mut app, r);

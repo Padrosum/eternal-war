@@ -7,7 +7,7 @@ pub static SLOT: AtomicU8 = AtomicU8::new(1);
 pub struct Options {
     pub open: bool,
     pub request_open: bool,
-    pub values: [u8; 9],
+    pub values: [u8; 11],
     row: usize,
     pub cursor: Option<sim::hex::Hex>,
 }
@@ -16,13 +16,15 @@ impl Default for Options {
         Self {
             open: false,
             request_open: false,
-            values: [4, 4, 0, 0, 1, 1, 0, 0, 0],
+            values: [4, 4, 0, 0, 1, 1, 0, 0, 0, 0, 0],
             row: 0,
             cursor: None,
         }
     }
 }
-const LIMIT: [u8; 9] = [5, 5, 2, 3, 3, 4, 2, 3, 3];
+const LIMIT: [u8; 11] = [5, 5, 2, 3, 3, 4, 2, 3, 3, 3, 2];
+/// Geri satırı (ayarlardan sonra).
+const BACK: usize = 11;
 const SIZE: [(u32, u32); 3] = [(1280, 720), (1600, 900), (1920, 1080)];
 impl Options {
     pub fn skill(&self) -> KeyCode {
@@ -46,6 +48,8 @@ impl Options {
                 "Language",
                 "Skill",
                 "End turn",
+                "Shake",
+                "Turn scene",
             ]
         } else {
             [
@@ -58,9 +62,11 @@ impl Options {
                 "Dil",
                 "Yetenek",
                 "Tur sonu",
+                "Sarsıntı",
+                "Tur sahnesi",
             ]
         };
-        if i == 9 {
+        if i == BACK {
             return if self.en() { "Back    ·    Esc" } else { "Geri    ·    Esc" }.into();
         }
         let v = self.values[i];
@@ -72,7 +78,9 @@ impl Options {
             5 => format!("{}×", 0.5 + 0.5 * v as f32),
             6 => ["Türkçe", "English"][v as usize].into(),
             7 => format!("{:?}", self.skill()).replace("Key", ""),
-            _ => format!("{:?}", self.end()).replace("Key", ""),
+            8 => format!("{:?}", self.end()).replace("Key", ""),
+            9 => ["100%", "50%", "0%"][v as usize].into(),
+            _ => (if self.en() { ["On", "Off"] } else { ["Açık", "Kapalı"] })[v as usize].into(),
         };
         format!("{}     ‹ {} ›", labels[i], value)
     }
@@ -109,7 +117,7 @@ pub fn spawn(mut commands: Commands, fonts: Res<hud::Fonts>) {
                     ..default()
                 },
             ));
-            for i in 0..=9 {
+            for i in 0..=BACK {
                 p.spawn((
                     Setting(i),
                     bevy::ui::RelativeCursorPosition::default(),
@@ -153,7 +161,7 @@ pub fn controls(
     let first = !*init;
     *init = true;
     if first && let Some(t) = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
-        for (i, v) in t.split_whitespace().take(9).enumerate() {
+        for (i, v) in t.split_whitespace().take(BACK).enumerate() {
             if let Ok(n) = v.parse::<u8>()
                 && n < LIMIT[i]
             {
@@ -203,7 +211,7 @@ pub fn controls(
     if o.open && mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
         for (setting, pos, ..) in &settings {
             if pos.cursor_over() {
-                if setting.0 == 9 {
+                if setting.0 == BACK {
                     keys.press(Escape);
                     keys.release(Escape);
                 } else {
@@ -227,7 +235,7 @@ pub fn controls(
         keys.clear_just_pressed(Escape);
     }
     if o.open && keys.any_just_pressed([ArrowLeft, ArrowRight, ArrowUp, ArrowDown]) {
-        o.row = (o.row + 9 + keys.just_pressed(ArrowDown) as usize - keys.just_pressed(ArrowUp) as usize) % 9;
+        o.row = (o.row + BACK + keys.just_pressed(ArrowDown) as usize - keys.just_pressed(ArrowUp) as usize) % BACK;
         let i = o.row;
         o.values[i] = (o.values[i] + LIMIT[i] + keys.just_pressed(ArrowRight) as u8 - keys.just_pressed(ArrowLeft) as u8) % LIMIT[i];
     }
@@ -268,6 +276,8 @@ pub fn controls(
             }
         }
         LINES.store(o.values[4], Relaxed);
+        crate::anim::SHAKE.store(o.values[9], Relaxed);
+        crate::anim::SCENE.store(o.values[10], Relaxed);
         lang::EN.store(o.en(), Relaxed);
         clock.set_relative_speed(0.5 + o.values[5] as f32 * 0.5);
     }

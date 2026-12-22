@@ -223,6 +223,7 @@ pub struct Setup {
     pub schools: [u8; Kind::COUNT],
     pub gear: [u8; Kind::COUNT],
     pub chapter: u8,
+    pub legacy_roster: bool,
     pub renown: [u8; 2],
     pub rivals: [u32; 2],
     pub draft: [u8; 8],
@@ -251,6 +252,7 @@ impl Default for Setup {
             schools: [0; Kind::COUNT],
             gear: [0; Kind::COUNT],
             chapter: 0,
+            legacy_roster: false,
             renown: [0; 2],
             rivals: [0; 2],
             draft: [0; 8],
@@ -554,7 +556,7 @@ impl Battle {
                 Kind::Beelzebub => !ally && d.hp > 1,
                 Kind::Satan => !ally && d.kind.stats().ability == Ability::Doubt,
                 Kind::Astaroth => !ally && self.shield == Some(d.id),
-                Kind::Belphegor => !ally && !d.kind.is_leader(),
+                Kind::Belphegor => !ally && !self.setup.is_leader(d.kind),
                 _ => false,
             }
     }
@@ -647,7 +649,7 @@ impl Battle {
         if self.setup.rivals[a.side.index()] & (1 << d.kind.index()) != 0 && a.kind.stats().hero {
             extra += 1;
         }
-        if self.setup.renown[a.side.index()] >= 3 && a.kind.is_leader() {
+        if self.setup.renown[a.side.index()] >= 3 && self.setup.is_leader(a.kind) {
             extra += 1;
         }
         if self.setup.second_age() {
@@ -1161,8 +1163,8 @@ impl Battle {
                 return;
             }
             if self.setup.leader_rule {
-                let had = self.units.iter().any(|u| u.kind.is_leader() && u.kind.native_side() == side);
-                let has = self.alive(side).any(|u| u.kind.is_leader());
+                let had = self.units.iter().any(|u| self.setup.is_leader(u.kind) && u.side == side);
+                let has = self.alive(side).any(|u| self.setup.is_leader(u.kind));
                 if had && !has {
                     self.win(side.other(), WinReason::LeaderFell);
                     return;

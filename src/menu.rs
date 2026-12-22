@@ -105,6 +105,67 @@ pub struct EditorBar;
 pub struct MenuArt;
 #[derive(Component)]
 pub struct Page(bool);
+/// Hazırlıktaki çağ kartı (0 Birinci, 1 İkinci, 2 Üçüncü Çağ).
+#[derive(Component)]
+pub struct AgeCard(usize);
+/// Çağ yazısı: kart (Some) veya seçili çağın hedefi (None); ikinci alan satır.
+#[derive(Component)]
+pub struct AgeText(Option<usize>, u8);
+
+fn age(s: &Setup) -> usize {
+    match s.chapter {
+        0 => 0,
+        1..=3 => 1,
+        _ => 2,
+    }
+}
+
+fn set_age(s: &mut Setup, a: usize) {
+    use crate::sim::orders::Mission::{Crown, Gate};
+    (s.chapter, s.mission, s.front) = match a {
+        0 => (0, Default::default(), s.front),
+        1 => (1, Gate, Front::Garden),
+        _ => (4, Crown, Front::Garden),
+    };
+}
+
+fn age_text(a: usize, line: u8) -> String {
+    let (era, title, leader, goal) = match a {
+        0 => (
+            lang::tr("I. Çağ", "First Age"),
+            lang::tr("Göklerin İsyanı", "Rebellion in Heaven"),
+            "Lucifer",
+            lang::tr(
+                "Göklerin hâkimiyeti için savaş. Cepheyi ve görevi aşağıdan seç.",
+                "Fight for heaven. Choose the front and mission below.",
+            ),
+        ),
+        1 => (
+            lang::tr("II. Çağ", "Second Age"),
+            lang::tr("Gözcüler", "The Watchers"),
+            "Semyaza",
+            lang::tr(
+                "Batı kapısını sekiz tur tut. Ardından Nephilim ve Tufan gelir.",
+                "Hold the western gate for eight rounds. Nephilim and the Flood follow.",
+            ),
+        ),
+        _ => (
+            lang::tr("III. Çağ", "Third Age"),
+            lang::tr("Baal'in Komplosu", "Baal's Conspiracy"),
+            "Baal",
+            lang::tr(
+                "Aram adına üç kentten ikisini tut. Sonuç sonraki bölümleri belirler.",
+                "Hold two of three cities for Aram. The result shapes the next chapters.",
+            ),
+        ),
+    };
+    match line {
+        0 => era.into(),
+        1 => title.into(),
+        2 => format!("Michael × {leader}"),
+        _ => format!("Michael × {leader} · {goal}    1 · 2 · 3"),
+    }
+}
 
 fn step(items: &[usize], current: usize, d: i32, saved: bool) -> usize {
     let mut next = current;
@@ -130,7 +191,7 @@ const ART_ASPECT: f32 = 1672.0 / 941.0;
 fn mode_name(m: Mode) -> &'static str {
     match m {
         Mode::Play(Side::Heaven) => "Göksel Ordu (Michael)",
-        Mode::Play(Side::Rebel) => "İsyan (Lucifer)",
+        Mode::Play(Side::Rebel) => "İsyan",
         Mode::HotSeat => "İki oyuncu, tek ekran",
         Mode::Watch => "İzle: yapay zekâ ile yapay zekâ",
     }
@@ -289,12 +350,63 @@ pub fn setup(mut commands: Commands, f: Res<Fonts>, assets: Res<AssetServer>) {
                         TextColor(HEAVEN_GOLD),
                         crate::hud::shadow(),
                     ));
-                    p.spawn((
-                        Text::new(lang::SUBTITLE),
-                        font(&f.display, if prep { 38. } else { 72. }),
-                        TextColor(BONE),
-                        crate::hud::shadow(),
-                    ));
+                    if !prep {
+                        p.spawn((
+                            Text::new(lang::SUBTITLE),
+                            font(&f.display, 72.),
+                            TextColor(BONE),
+                            crate::hud::shadow(),
+                        ));
+                    } else {
+                        // Çağlar Galerisi: liderleri gör, kartı seç; savaş Başlat ile açılır.
+                        p.spawn(Node {
+                            column_gap: Val::Px(14.),
+                            margin: UiRect::top(Val::Px(12.)),
+                            ..default()
+                        })
+                        .with_children(|g| {
+                            for (a, file) in ["lucifer", "semyaza", "baal"].into_iter().enumerate() {
+                                g.spawn((
+                                    Node {
+                                        flex_direction: FlexDirection::Column,
+                                        align_items: AlignItems::Center,
+                                        width: Val::Px(200.),
+                                        padding: UiRect::all(Val::Px(8.)),
+                                        border: UiRect::all(Val::Px(2.)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::NONE),
+                                    BorderColor::all(Color::NONE),
+                                    RelativeCursorPosition::default(),
+                                    AgeCard(a),
+                                ))
+                                .with_children(|c| {
+                                    c.spawn((Text::new(""), font(&f.bold, 14.), TextColor(DIM), AgeText(Some(a), 0)));
+                                    c.spawn((
+                                        ImageNode::new(assets.load(format!("ui/portrait_{file}.png"))),
+                                        Node {
+                                            width: Val::Px(92.),
+                                            height: Val::Px(92.),
+                                            margin: UiRect::vertical(Val::Px(4.)),
+                                            ..default()
+                                        },
+                                    ));
+                                    c.spawn((Text::new(""), font(&f.display, 22.), TextColor(BONE), TextLayout::justify(Justify::Center), AgeText(Some(a), 1)));
+                                    c.spawn((Text::new(""), font(&f.regular, 15.), TextColor(HEAVEN_GOLD), AgeText(Some(a), 2)));
+                                });
+                            }
+                        });
+                        p.spawn((
+                            Text::new(""),
+                            font(&f.regular, 16.),
+                            TextColor(BONE),
+                            Node {
+                                margin: UiRect::vertical(Val::Px(8.)),
+                                ..default()
+                            },
+                            AgeText(None, 3),
+                        ));
+                    }
                     let groups: &[&[usize]] = if prep { &[PREP] } else { &[&HOME[..4], &HOME[4..]] };
                     for (g, items) in groups.iter().enumerate() {
                         p.spawn(Node {
@@ -390,6 +502,7 @@ pub fn input(
     mut banner: ResMut<Banner>,
     mut sfx: ResMut<Sfx>,
     rows: Query<(&MenuRow, &RelativeCursorPosition)>,
+    cards: Query<(&AgeCard, &RelativeCursorPosition)>,
     mut exit: MessageWriter<AppExit>,
     mut options: ResMut<crate::options::Options>,
 ) {
@@ -419,21 +532,16 @@ pub fn input(
         }
         return;
     }
-    if keys.any_just_pressed([KeyCode::Digit2, KeyCode::Digit3]) && !m.shop {
-        let third = keys.just_pressed(KeyCode::Digit3);
-        let s = Setup {
-            chapter: if third { 4 } else { 1 },
-            mission: if third {
-                crate::sim::orders::Mission::Crown
-            } else {
-                crate::sim::orders::Mission::Gate
-            },
-            front: Front::Garden,
-            ..m.setup
-        };
-        game.reset(s, MODES[m.mode]);
-        game.started = true;
-        *screen = Screen::Battle;
+    // 1–3 çağı seçer ve hazırlığı açar; savaşı yalnız Başlat açar.
+    let picked = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].iter().position(|k| keys.just_pressed(*k));
+    let clicked = cards.iter().find(|(_, r)| r.cursor_over()).map(|(c, _)| c.0).filter(|_| m.preparing && mouse.just_pressed(MouseButton::Left));
+    if let Some(a) = picked.filter(|_| !m.shop).or(clicked) {
+        mouse.clear_just_pressed(MouseButton::Left);
+        set_age(&mut m.setup, a);
+        m.preparing = true;
+        m.cursor = START;
+        sfx.play(Cue::Select, 0.4, 1.0);
+        game.reset(m.setup, MODES[m.mode]);
         return;
     }
     if keys.just_pressed(KeyCode::KeyP) {
@@ -793,6 +901,8 @@ pub fn show(
     mut rows: Query<(&MenuRow, &Children, &mut BackgroundColor, &mut BorderColor, &mut Node)>,
     mut texts: Query<(&mut Text, &mut TextColor, Has<MenuValue>), (Without<MenuLore>, Or<(With<MenuKey>, With<MenuValue>)>)>,
     mut lore: Query<&mut Text, With<MenuLore>>,
+    mut cards: Query<(&AgeCard, &mut BackgroundColor, &mut BorderColor), Without<MenuRow>>,
+    mut age_texts: Query<(&AgeText, &mut Text), (Without<MenuLore>, Without<MenuKey>, Without<MenuValue>)>,
 ) {
     let on = *screen == Screen::Menu && !m.editing;
     for mut v in &mut root {
@@ -811,6 +921,18 @@ pub fn show(
     }
     for (page, mut n) in &mut pages {
         n.display = if page.0 == m.preparing { Display::Flex } else { Display::None };
+    }
+    let chosen = age(&m.setup);
+    for (card, mut bg, mut border) in &mut cards {
+        let sel = card.0 == chosen;
+        bg.0 = if sel { Color::srgba(0.5, 0.12, 0.06, 0.45) } else { Color::srgba(0.1, 0.04, 0.04, 0.6) };
+        *border = BorderColor::all(if sel { HEAVEN_GOLD } else { Color::srgba(0.68, 0.55, 0.36, 0.35) });
+    }
+    for (a, mut t) in &mut age_texts {
+        let s = age_text(a.0.unwrap_or(chosen), a.1);
+        if t.0 != s {
+            t.0 = s;
+        }
     }
     for (row, children, mut bg, mut border, mut node) in &mut rows {
         let text = row_text(&m, row.0);
@@ -860,11 +982,10 @@ pub fn show(
                 .into(),
                 ROW_DONATE => "buymeacoffee.com/padrosum".into(),
                 _ => format!(
-                    "K · {} {}       2 · {}       3 · {}       P · {}       T · {}",
+                    "K · {} {}       1–3 · {}       P · {}       T · {}",
                     lang::tr("Yuva", "Slot"),
                     crate::options::SLOT.load(std::sync::atomic::Ordering::Relaxed),
-                    lang::tr("İkinci Çağ", "Second Age"),
-                    lang::tr("Üçüncü Çağ", "Third Age"),
+                    lang::tr("Çağ seç", "Choose age"),
                     lang::tr("Tekrar", "Replay"),
                     lang::tr("Ders", "Tutorial")
                 ),
