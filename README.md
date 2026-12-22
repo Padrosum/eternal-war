@@ -8,8 +8,8 @@
 > you get to roll. Releases ship as a Linux AppImage and a Windows installer, built by CI on
 > every tag, and include local multiplayer over LAN.
 >
-> - **Status:** v1.1.1 — the Second Age, with mission scenarios, a command-council screen and
->   LAN duels. [Release notes (Turkish)](docs/surum-notlari/v1.1.0.md)
+> - **Status:** v1.2.0 — the Third Age, with sieges, capital upgrades and a 3D map editor.
+>   [Release notes (Turkish)](docs/surum-notlari/v1.2.0.md)
 > - **Roadmap:** [ROADMAP.md](ROADMAP.md) — what is done and what is next.
 > - **Download:** [Releases](https://github.com/Padrosum/eternal-war/releases)
 > - **Build from source:** `cargo build --release` (details in [Derleme](#derleme) below).

@@ -1,4 +1,4 @@
-# Üçüncü Çağ · Geliştirme sürümü
+# Üçüncü Çağ · v1.2.0
 
 Önce **K** ile boş bir kayıt yuvası seç. Yeni kayıtlar ve tekrarlar ek alanlar kullanır; eski sürümde açmadan önce yedekle.
 

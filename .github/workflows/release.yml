@@ -15,7 +15,7 @@ jobs:
     name: Sürüm bilgilerini doğrula
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Etiket ve sürüm notları
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -29,7 +29,7 @@ jobs:
     # Eski glibc: AppImage daha çok dağıtımda açılır.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Bevy bağımlılıkları
         run: |
           sudo apt-get update
@@ -51,7 +51,7 @@ jobs:
     name: Windows kurulum (x64)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -80,7 +80,7 @@ jobs:
     needs: [appimage, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           path: dist
