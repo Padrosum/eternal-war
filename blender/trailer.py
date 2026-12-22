@@ -16,6 +16,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib  # noqa: E402
+import sculpt  # noqa: E402
 
 S3 = math.sqrt(3)
 FPS = 30
@@ -29,6 +30,7 @@ def load(path, loc, scale=1.0, face=0.0):
     """GLB'yi yükler; kökünü yerleştirir. face: derece, 0 = -Y'ye (kameraya) bakar."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=path)
+    sculpt.show_vertex_colors()
     roots = [o for o in set(bpy.data.objects) - before if o.parent is None]
     for o in roots:
         o.location = loc

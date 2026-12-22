@@ -8,8 +8,8 @@
 > you get to roll. Releases ship as a Linux AppImage and a Windows installer, built by CI on
 > every tag, and include local multiplayer over LAN.
 >
-> - **Status:** v1.3.0 — the Living Battlefield: new attack and death animations, particles, dynamic lights, sky layers and the Ages Gallery.
->   [Release notes (Turkish)](docs/surum-notlari/v1.2.0.md)
+> - **Status:** v1.4.0 — New Faces: all 27 characters and 24 portraits rebuilt from scratch in Blender, each with its own silhouette, face and gear.
+>   [Release notes (Turkish)](docs/surum-notlari/v1.4.0.md)
 > - **Roadmap:** [ROADMAP.md](ROADMAP.md) — what is done and what is next.
 > - **Download:** [Releases](https://github.com/Padrosum/eternal-war/releases)
 > - **Build from source:** `cargo build --release` (details in [Derleme](#derleme) below).
