@@ -40,7 +40,7 @@ jobs:
           key: dist
       - name: AppImage
         run: ./packaging/appimage.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EternalWar-linux-x86_64
           if-no-files-found: error
@@ -68,7 +68,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           & $iscc "/DAppVersion=$version" packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EternalWar-windows-x64
           if-no-files-found: error
@@ -81,7 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -90,7 +90,7 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           test -s "dist/EternalWar-$version-x86_64.AppImage"
           test -s "dist/EternalWar-$version-windows-x64-setup.exe"
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           fail_on_unmatched_files: true
           files: dist/*
